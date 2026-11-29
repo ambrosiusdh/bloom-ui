@@ -25,27 +25,13 @@ import {
 import PropTypes from 'prop-types';
 
 import itemApi from '@api/item.js';
+import { downloadBarcodePdf } from '@utils/barcode-pdf.js';
 
 export const MAX_BARCODE_LABELS = 100;
 
 const createQuantityState = items => Object.fromEntries(
     items.map(item => [item.sku, 1])
 );
-
-const downloadPdf = data => {
-    const blob = data instanceof Blob
-        ? data
-        : new Blob([data], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = 'barcodes-bulk.pdf';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-};
 
 const ItemBulkBarcodeDialog = ({
     allowCopies = true,
@@ -116,7 +102,7 @@ const ItemBulkBarcodeDialog = ({
         try {
             const response = await itemApi.downloadBulkBarcodes(skus, { useLoader: false });
 
-            downloadPdf(response.data);
+            downloadBarcodePdf(response.data, 'barcodes-bulk.pdf');
             setDownloadState('success');
         } catch (error) {
             setDownloadState('error');

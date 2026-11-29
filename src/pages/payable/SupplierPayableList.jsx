@@ -17,6 +17,7 @@ import {
 } from '@utils/goods-receipt-utils.js';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
+const PAYABLE_SORT = 'createdAt,id,desc';
 const FILTER_KEYS = {
     code: 'Nomor penerimaan',
     exactCode: 'Kode penerimaan persis',
@@ -208,6 +209,7 @@ export default function SupplierPayableList() {
         const params = {
             page: queryState.page,
             size: queryState.size,
+            sort: PAYABLE_SORT,
             ...(queryState.query ? { [queryState.filterKey]: queryState.query } : {})
         };
 
@@ -300,7 +302,7 @@ export default function SupplierPayableList() {
                         { listStatus === 'ready' && !pageOutOfRange && (
                             <p className="mt-1 text-sm text-gray-600" aria-live="polite">
                                 { receipts.length
-                                    ? `${ firstVisibleItem }–${ lastVisibleItem } dari ${ totalElements } penerimaan · Terbaru lebih dulu`
+                                    ? `${ firstVisibleItem }–${ lastVisibleItem } dari ${ totalElements } penerimaan · Urutan waktu pencatatan terbaru`
                                     : '0 penerimaan' }
                             </p>
                         ) }
@@ -437,7 +439,7 @@ export default function SupplierPayableList() {
                                                     { receipt.code }
                                                 </strong>
                                                 <span className="mt-1 block text-sm text-gray-600">
-                                                    { formatDate(receipt.receivedDate) || 'Waktu tidak tersedia' }
+                                                    Diterima { formatDate(receipt.receivedDate) || '· Waktu tidak tersedia' }
                                                 </span>
                                             </TableCell>
                                             <TableCell className={ `${ tableCellClass } !block !border-b-0 !p-0 xl:!table-cell xl:!border-b xl:!p-4` }>

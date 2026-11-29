@@ -493,6 +493,27 @@ prevention is preserved. See [implementation and verification](stock-transfer-qa
 - **Block condition:** Detail omits reconciliation values or requires frontend aggregation/N+1 requests.
 - **Split trigger:** Split detail from list if together they exceed the size limit.
 
+**Cash-movement history extension (2026-11-19):** Implemented on session detail with server-wide
+totals from `expected-cash` and one-based paging from `movements`. The ledger has fixed ordering
+and no source, direction, or date filters. Original and reversal entries stay visible. Source
+details use existing reads. Manual refresh repeats the two session ledger reads.
+
+**Source-navigation follow-up (QA1123-C5R, 2026-11-23):** Implemented for sales, expenses,
+supplier payments, and supported reversals. The enriched ledger supplies `sourceStatus` and
+`receiptCode` for supplier payments. An available receipt opens its payment history via the
+existing encoded receipt detail route and returns to the originating session, movement page,
+and page size. Unresolved relationships keep an unavailable explanation. Deployment requires
+the backend ledger that returns these fields.
+
+**Running-app follow-up (QA1123-C5N2):** Supplier-payment navigation remains pending live
+acceptance. The running API returns the enriched movement schema from `GET /v3/api-docs`.
+The focused frontend regression passes a serialized ledger response through the
+movement parser, then checks refresh, keyboard navigation to the encoded receipt and its payment
+history, and return to the originating closed session with its page and size. The same suite
+covers sale navigation and the unavailable explanation for missing or null receipt metadata.
+The schema describes the response fields. The authenticated movement response and the browser
+round trip for the reported payment remain to be verified.
+
 **Copy-ready implementation prompt**
 
 > Implement FE-17 only when cash-session list/detail read models exist. Inspect controller/response/service and use those backend-confirmed reconciliation fields directly. Add JavaScript history list/detail with loading, error/retry, empty, supported filters/paging, Indonesian dates/Rupiah, accessible status and responsive behavior. Add focused tests. Do not mutate sessions or derive expected cash from other endpoints. Split detail if the PR exceeds the review limit.
@@ -705,6 +726,8 @@ was insufficient. Review as a receipt-correction slice. See
 **Status audit (2026-09-12):** The implementation, focused verification, review corrections, and FE-26 merge are present in current history. FE-25's read-filter timezone gate does not make FE-26 creation incomplete because creation captures an explicit date/time offset.
 
 **Receipt-creation extension (2026-11-19): IMPLEMENTED in source.** Optional custom codes and initial CASH/BANK_TRANSFER/QRIS payments use the agreed atomic backend operation. Automatic generation and no payment remain defaults. Review freezes payment time and shows method, amount, advisory outstanding, and cash-session effects. Success renders the authoritative receipt plus stable payment identity. Ambiguous submissions retain the original account-owned body/key and resolve through read-only GET lookup; absence never unlocks or triggers a second POST. Exact-code history/payable links and encoded detail/payment/movement links support `/+%?#`. Automated and isolated browser checks are complete. Integration against the updated running backend remains pending authorized rollout; existing services/database were preserved. See [implementation, test references, and rollout boundary](receipt-initial-payment-custom-code.md). This supersedes the earlier receipt-only and same-key POST recovery behavior for the current creation screen.
+
+**QA1119-G4P correction (2026-11-19): IMPLEMENTED in source.** The shared money parser preserves negative and malformed input for validation. Initial payment is checked before review and again on the exact prepared request before posting. Supplier-payment and cashier regression coverage confirms that the shared fix prevents negative-to-positive conversion there too. Verification uses isolated UI/API mocks, without live financial submissions or restarting running services. See [defect evidence and checks](qa1119-negative-initial-payment.md).
 
 **Copy-ready implementation prompt**
 

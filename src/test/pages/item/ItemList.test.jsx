@@ -140,7 +140,7 @@ describe('ItemList', () => {
         const item = {
             name: 'Kain katun',
             sku: 'KAIN-00001',
-            price: '23456.7500',
+            price: '23457.0000',
             stockQuantity: 999,
             stockStore: '12.5000',
             stockWarehouse: '0.0001',
@@ -168,7 +168,7 @@ describe('ItemList', () => {
 
         expect(await screen.findByText('12,5 meter')).toBeInTheDocument();
         expect(screen.getByText('0,0001 meter')).toBeInTheDocument();
-        expect(screen.getByText('Rp 23.456,75')).toBeInTheDocument();
+        expect(screen.getByText('Rp 23.457')).toBeInTheDocument();
         expect(screen.getByText('Pecahan diizinkan')).toBeInTheDocument();
         expect(screen.getByText('Admin User')).toBeInTheDocument();
         expect(screen.queryByText('999')).not.toBeInTheDocument();

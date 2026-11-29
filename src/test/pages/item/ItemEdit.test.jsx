@@ -27,7 +27,7 @@ const baseItem = {
     sku: 'KAIN-00001',
     name: 'Kain katun',
     description: 'Kain lembut',
-    price: '15000.5000',
+    price: 15000,
     baseUnitOfMeasure: 'METER',
     fractionalQuantityAllowed: true,
     stockStore: '10.0000',
@@ -120,7 +120,7 @@ describe('ItemEdit', () => {
                 name: 'Kain katun premium',
                 sku: 'KAIN-00001',
                 description: 'Kain lembut',
-                price: '15000.5000',
+                price: 15000,
                 baseUnitOfMeasure: 'LITER',
                 fractionalQuantityAllowed: false
             }
@@ -167,7 +167,7 @@ describe('ItemEdit', () => {
             name: 'Kain baru',
             sku: 'KAIN-00001',
             description: 'Kain lembut',
-            price: '15000.5000'
+            price: 15000
         });
     });
 
@@ -268,7 +268,7 @@ describe('ItemEdit', () => {
         );
         expect(skuInput).toHaveValue('QA1106-K7-A');
         expect(screen.getByLabelText('Nama barang')).toHaveValue('Edit tetap ada');
-        expect(screen.getByLabelText('Harga jual')).toHaveValue('15000.5000');
+        expect(screen.getByLabelText('Harga jual')).toHaveValue('15000');
         expect(screen.getByLabelText('Deskripsi barang (opsional)')).toHaveValue('Kain lembut');
         expect(screen.getByRole('button', { name: 'Simpan perubahan' })).toBeEnabled();
         expect(screen.queryByRole('button', { name: 'Muat ulang data' })).not.toBeInTheDocument();

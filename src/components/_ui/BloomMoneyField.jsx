@@ -5,6 +5,8 @@ import {
 import { InputAdornment, TextField } from '@mui/material';
 import PropTypes from 'prop-types';
 
+const MONEY_DRAFT_PATTERN = /^-?\d*(?:\.\d*)?$/;
+
 const countMeaningfulCharacters = (value, groupSeparator) => Array.from(value)
     .filter(character => character !== groupSeparator).length;
 
@@ -28,14 +30,17 @@ export const parseGroupedMoney = (
     groupSeparator = ',',
     decimalSeparator = '.'
 ) => {
-    const ungroupedValue = groupSeparator
-        ? displayValue.split(groupSeparator).join('')
-        : displayValue;
-    const permittedValue = Array.from(ungroupedValue)
-        .filter(character => /\d/.test(character) || character === decimalSeparator)
-        .join('');
-    const [rawIntegerPart, ...fractionParts] = permittedValue.split(decimalSeparator);
-    const integerPart = rawIntegerPart.replace(/^0+(?=\d)/, '');
+    const [displayInteger, ...displayFractions] = displayValue.split(decimalSeparator);
+    const integerGroups = groupSeparator ? displayInteger.split(groupSeparator) : [displayInteger];
+    const validGrouping = integerGroups.length > 1
+        && /^-?\d{1,3}$/.test(integerGroups[0])
+        && integerGroups.slice(1).every(group => /^\d{3}$/.test(group));
+    // Commas in canonical drafts represent invalid grouping, never a valid decimal.
+    // Preserve signs and other invalid characters so validation sees the entered intent.
+    const rawIntegerPart = integerGroups.join(validGrouping ? '' : ',');
+    const integerPart = rawIntegerPart.replace(/^(-?)0+(?=\d)/, '$1');
+    const fractionParts = displayFractions.map(part => groupSeparator
+        ? part.split(groupSeparator).join(',') : part);
 
     if (!fractionParts.length) {
         return integerPart;
@@ -52,6 +57,11 @@ export const formatGroupedMoney = (
     if (value === '') return '';
 
     const canonicalValue = String(value);
+    if (!MONEY_DRAFT_PATTERN.test(canonicalValue)) {
+        return Array.from(canonicalValue).map(character => character === '.'
+            ? decimalSeparator : character === ',' ? groupSeparator : character).join('');
+    }
+
     const [integerPart, ...fractionParts] = canonicalValue.split('.');
     const groupedInteger = groupSeparator
         ? integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, groupSeparator)
@@ -75,7 +85,10 @@ export default function BloomMoneyField({
 }) {
     const internalInputRef = useRef(null);
     const pendingCaretRef = useRef(null);
-    const displayValue = formatGroupedMoney(value, groupSeparator, decimalSeparator);
+    const pendingCaretSeparatorRef = useRef(groupSeparator);
+    const literalDraftRef = useRef(null);
+    const literalDraft = literalDraftRef.current?.value === value ? literalDraftRef.current?.display : null;
+    const displayValue = literalDraft ?? formatGroupedMoney(value, groupSeparator, decimalSeparator);
 
     const assignInputRef = node => {
         internalInputRef.current = node;
@@ -92,22 +105,58 @@ export default function BloomMoneyField({
         const caretPosition = getCaretPosition(
             displayValue,
             pendingCaretRef.current,
-            groupSeparator
+            pendingCaretSeparatorRef.current
         );
         internalInputRef.current.setSelectionRange(caretPosition, caretPosition);
         pendingCaretRef.current = null;
     }, [displayValue, groupSeparator]);
 
     const changeValue = event => {
-        const caretPosition = event.target.selectionStart ?? event.target.value.length;
+        const { value: enteredValue } = event.target;
+        const caretPosition = event.target.selectionStart ?? enteredValue.length;
+        const inputType = event.nativeEvent?.inputType;
+        if (groupSeparator === '.' && decimalSeparator === ',' && !enteredValue.includes(',')) {
+            const appendedDot = enteredValue === `${ displayValue }.`;
+            const dotDraft = /^-?\d+\.\d*$/.test(enteredValue);
+            const typedAfterAutoGrouping = !literalDraft && appendedDot
+                && /^-?\d{1,3}(?:\.\d{3})+$/.test(displayValue);
+
+            if (typedAfterAutoGrouping) {
+                literalDraftRef.current = null;
+                pendingCaretRef.current = null;
+                onValueChange(`${ value }.`, event);
+                return;
+            }
+
+            if ((literalDraft && enteredValue.includes('.'))
+                || (dotDraft && (appendedDot || !inputType || inputType === 'insertFromPaste'))) {
+                // Keep a literal dot visible while editing. Valid Indonesian grouping
+                // takes precedence, so 1.000 means 1000 and 12500.00 means 12500.
+                const grouped = parseGroupedMoney(enteredValue, '.', ',');
+                const canonical = dotDraft && grouped.includes(',') ? enteredValue : grouped;
+                literalDraftRef.current = {
+                    display: enteredValue,
+                    value: canonical
+                };
+                pendingCaretRef.current = null;
+                onValueChange(canonical, event);
+                return;
+            }
+        }
+        literalDraftRef.current = null;
+        const editingDigits = (inputType === 'insertText' && /^\d$/.test(event.nativeEvent.data))
+            || ['deleteContentBackward', 'deleteContentForward'].includes(inputType);
+        const regroupEdit = editingDigits && MONEY_DRAFT_PATTERN.test(value) && groupSeparator;
+        const nextDisplayValue = regroupEdit
+            ? enteredValue.split(groupSeparator).join('') : enteredValue;
+        const nextValue = parseGroupedMoney(nextDisplayValue, regroupEdit ? '' : groupSeparator, decimalSeparator);
+        pendingCaretSeparatorRef.current = MONEY_DRAFT_PATTERN.test(nextValue) ? groupSeparator : '';
         pendingCaretRef.current = countMeaningfulCharacters(
-            event.target.value.slice(0, caretPosition),
-            groupSeparator
+            enteredValue.slice(0, caretPosition),
+            pendingCaretSeparatorRef.current
         );
-        onValueChange(
-            parseGroupedMoney(event.target.value, groupSeparator, decimalSeparator),
-            event
-        );
+
+        onValueChange(nextValue, event);
     };
 
     const handleKeyDown = event => {
@@ -115,6 +164,8 @@ export default function BloomMoneyField({
         if (event.defaultPrevented
                 || event.key !== 'Backspace'
                 || !groupSeparator
+                || literalDraft
+                || !MONEY_DRAFT_PATTERN.test(value)
                 || event.target.selectionStart !== event.target.selectionEnd) {
             return;
         }
@@ -133,8 +184,9 @@ export default function BloomMoneyField({
             nextDisplayValue.slice(0, removalIndex),
             groupSeparator
         );
+        pendingCaretSeparatorRef.current = groupSeparator;
         onValueChange(
-            parseGroupedMoney(nextDisplayValue, groupSeparator, decimalSeparator),
+            parseGroupedMoney(nextDisplayValue.split(groupSeparator).join(''), '', decimalSeparator),
             event
         );
     };

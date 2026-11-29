@@ -22,6 +22,7 @@ import { formatRupiah } from '@components/cash-session/cash-session-money.js';
 import ExpenseVoidDialog from '@components/expense/ExpenseVoidDialog.jsx';
 import useBreadcrumbStore from '@stores/modules/breadcrumb.js';
 import useExpenseVoidStore from '@stores/modules/expense-void.js';
+import useExpenseStore from '@stores/modules/expense.js';
 import { formatDate } from '@utils/date-utils.js';
 import {
     EXPENSE_CATEGORIES,
@@ -218,7 +219,17 @@ export default function ExpenseHistory() {
                         Pengeluaran seluruh sesi, terbaru terlebih dahulu. Tidak ada filter pada kontrak saat ini.
                     </Typography>
                 </div>
-                <Button component={ Link } to="/expenses/new" variant="contained" sx={ { minHeight: 44 } }>
+                <Button
+                    component={ Link }
+                    to="/expenses/new"
+                    variant="contained"
+                    sx={ { minHeight: 44 } }
+                    onClick={ event => {
+                        if (event.button === 0 && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
+                            useExpenseStore.getState().next();
+                        }
+                    } }
+                >
                     Catat pengeluaran
                 </Button>
             </header>

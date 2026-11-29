@@ -11,6 +11,7 @@ const ITEM = {
     detail: sku => `/api/items/${sku}`,
     deactivate: sku => `/api/items/${sku}`,
     auditLog: sku => `/api/items/${sku}/audit-log`,
+    barcode: sku => `/api/items/${ encodeURIComponent(sku) }/barcode`,
     bulkBarcode: '/api/items/barcode/bulk',
 }
 
@@ -62,6 +63,7 @@ const CASH_SESSION = {
     current: '/api/cash-sessions/current',
     open: '/api/cash-sessions/open',
     detail: sessionId => `/api/cash-sessions/${ sessionId }`,
+    movements: sessionId => `/api/cash-sessions/${ sessionId }/movements`,
     expectedCash: sessionId => `/api/cash-sessions/${ sessionId }/expected-cash`,
     close: sessionId => `/api/cash-sessions/${ sessionId }/close`
 }

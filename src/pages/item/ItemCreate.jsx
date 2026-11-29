@@ -21,6 +21,7 @@ import {
     useItemCategoryStore,
     useItemStore
 } from '@stores/index.js';
+import { toRupiahRequestAmount, validateMoney } from '@utils/money-utils.js';
 
 const UNIT_OF_MEASURE_OPTIONS = [
     {
@@ -86,7 +87,7 @@ const DECIMAL_PATTERN = /^\d+(?:[.,]\d+)?$/;
 
 const normalizeDecimal = value => value.trim().replace(',', '.');
 
-const validateDecimal = (value, { allowBlank = false, allowZero = true } = {}) => {
+const validateDecimal = (value, { allowBlank = false } = {}) => {
     const trimmedValue = value.trim();
     if (!trimmedValue) {
         return allowBlank ? '' : 'Nilai wajib diisi.';
@@ -102,9 +103,6 @@ const validateDecimal = (value, { allowBlank = false, allowZero = true } = {}) =
     }
     if (fractionalPart.length > 4) {
         return 'Maksimal 4 angka di belakang tanda desimal.';
-    }
-    if (!allowZero && /^0+(?:\.0+)?$/.test(normalizedValue)) {
-        return 'Nilai harus lebih besar dari 0.';
     }
     return '';
 };
@@ -137,7 +135,7 @@ const getValidationErrors = (formData, isAutoSku) => ({
     description: formData.description.length > 255
         ? 'Deskripsi maksimal 255 karakter.'
         : '',
-    price: validateDecimal(formData.price, { allowZero: false }),
+    price: validateMoney(normalizeDecimal(formData.price), 'Harga jual'),
     baseUnitOfMeasure: UNIT_OF_MEASURE_OPTIONS.some(
         option => option.value === formData.baseUnitOfMeasure
     ) ? '' : 'Satuan dasar wajib dipilih.',
@@ -166,7 +164,7 @@ const createPayload = (formData, isAutoSku) => {
         name: formData.name.trim(),
         categoryCode: formData.categoryCode,
         description: formData.description.trim(),
-        price: normalizeDecimal(formData.price),
+        price: toRupiahRequestAmount(normalizeDecimal(formData.price)),
         baseUnitOfMeasure: formData.baseUnitOfMeasure,
         fractionalQuantityAllowed: formData.fractionalQuantityAllowed
     };
@@ -573,7 +571,7 @@ export default function ItemCreate() {
                             disabled={ isSubmitting }
                             error={ !!errorData.price }
                             helperText={ errorData.price
-                                || 'Tanpa pemisah ribuan; maksimal 4 desimal dan tidak dibulatkan.' }
+                                || 'Masukkan harga dalam rupiah utuh tanpa pemisah ribuan.' }
                             onChange={ handleFieldChange }
                             onBlur={ () => handleFieldBlur('price') }
                             size="small"

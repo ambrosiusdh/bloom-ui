@@ -48,7 +48,7 @@ export default function Header({ cashierMode = false, navigationToggleRef = null
     const isExpanded = useAppStore(state => state.isExpanded);
     const location = useLocation();
     const isNarrowViewport = useMediaQuery('(max-width: 767px)');
-    const breadcrumbs = getRouteBreadcrumbs(location.pathname);
+    const breadcrumbs = getRouteBreadcrumbs(location.pathname, location.state?.from);
     const cashierReturnTo = location.state?.cashierReturnTo || '/dashboard';
 
     const doExpand = () => {

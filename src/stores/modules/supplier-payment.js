@@ -10,7 +10,7 @@ import supplierPaymentApi, { SUPPLIER_PAYMENT_TIMEOUT_MS } from '@api/supplier-p
 import useAuthStore from '@stores/modules/auth.js';
 import useCashSessionStore from '@stores/modules/cash-session.js';
 import useGoodsReceiptStore from '@stores/modules/goods-receipt.js';
-import { validatePayment } from '@utils/supplier-payment-utils.js';
+import { getPaymentAmountError, validatePayment } from '@utils/supplier-payment-utils.js';
 
 const STORAGE_KEY = 'bloom-supplier-payment-v1';
 const createSupplierPaymentState = (code, ownerAccountId = null) => ({
@@ -82,13 +82,19 @@ const useSupplierPaymentStore = create(persist((set, get) => ({
 
     edit: draft => {
         if (canUsePayment(get()) && !isPaymentLocked(get())) {
-            set({ draft, error: '' });
+            set({
+                draft,
+                error: '',
+                outcome: get().outcome === 'amountRejected' ? 'editing' : get().outcome
+            });
         }
     },
 
-    next: () => {
-        if (canUsePayment(get()) && get().result && !get().pending && get().refreshStatus === 'ready') {
-            set(createSupplierPaymentState(get().code, get().ownerAccountId));
+    next: (code = get().code) => {
+        const state = get();
+        if (canUsePayment(state) && state.result && !state.attempt && !state.pending && !state.checkingCashSession
+            && state.refreshStatus !== 'loading' && code && (code !== state.code || state.refreshStatus === 'ready')) {
+            set(createSupplierPaymentState(code, state.ownerAccountId));
         }
     },
 
@@ -186,13 +192,7 @@ const useSupplierPaymentStore = create(persist((set, get) => ({
         if (!canUsePayment(get()) || get().code !== code || get().ownerAccountId !== ownerAccountId) {
             return;
         }
-        const { amount, paymentMethod, reference, note } = attempt.request;
-        const draft = {
-            amount,
-            paymentMethod,
-            reference: reference || '',
-            note: note || ''
-        };
+        const draft = replay ? get().draft : confirmation.draft ?? get().draft;
         try {
             sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
                 version: 0,
@@ -230,10 +230,13 @@ const useSupplierPaymentStore = create(persist((set, get) => ({
             const keyConflict = error.domainCode === API_DOMAIN_ERROR_CODE.SUPPLIER_PAYMENT_IDEMPOTENCY_CONFLICT;
             const sessionConflict = error.domainCode === API_DOMAIN_ERROR_CODE.CASH_SESSION_CONFLICT;
             const rejected = !replay && !keyConflict && [400, 401, 403, 404, 409, 422].includes(error.status);
+            const amountError = rejected ? getPaymentAmountError(error, 'amount') : '';
             set({
                 attempt: rejected ? null : attempt,
+                error: amountError,
                 outcome: keyConflict ? 'keyConflict' : !rejected ? 'uncertain'
                     : sessionConflict ? 'sessionConflict'
+                        : amountError ? 'amountRejected'
                         : error.status === 409 ? 'conflict'
                             : error.validationErrors?.some(({ field }) => field === 'paidAt') ? 'clockInvalid' : 'rejected'
             });
@@ -255,8 +258,13 @@ const useSupplierPaymentStore = create(persist((set, get) => ({
 }), {
     name: STORAGE_KEY,
     storage: createJSONStorage(() => storage),
-    partialize: ({ code, ownerAccountId, draft, attempt, result, outcome }) => ({
-        code, ownerAccountId, draft, attempt, result,
+    partialize: ({ code, ownerAccountId, draft, attempt, result, outcome, error }) => ({
+        code,
+        ownerAccountId,
+        draft,
+        attempt,
+        result,
+        ...(outcome === 'amountRejected' ? { error } : {}),
         outcome: attempt && outcome !== 'keyConflict' ? 'uncertain' : outcome
     })
 }));

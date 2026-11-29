@@ -62,6 +62,20 @@ describe('back-office navigation', () => {
         vi.clearAllMocks();
     });
 
+    it('links the payable receipt breadcrumb back to the filtered list and page', () => {
+        const from = '/payables?page=2&size=25&key=code&q=GR';
+        render(<Header />, {
+            initialEntries: [{
+                pathname: '/goods-receipts/GR%2FIX-2026%2F0002',
+                state: { from }
+            }]
+        });
+
+        const breadcrumbs = within(screen.getByRole('navigation', { name: 'Lokasi halaman' }));
+        expect(breadcrumbs.getByRole('link', { name: 'Utang Pemasok' })).toHaveAttribute('href', from);
+        expect(breadcrumbs.getByText('Detail utang penerimaan')).toBeInTheDocument();
+    });
+
     it('groups and labels only destinations backed by existing routes', () => {
         render(<Sidebar />, { route: '/dashboard' });
 

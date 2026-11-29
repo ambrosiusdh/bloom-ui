@@ -1,17 +1,21 @@
+import { Route, Routes } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import cashApi from '@api/cash-session.js';
 import expenseApi from '@api/expense.js';
+import ExpenseCreate from '@pages/expense/ExpenseCreate.jsx';
 import ExpenseHistory from '@pages/expense/ExpenseHistory.jsx';
 import authStore from '@stores/modules/auth.js';
 import cashStore from '@stores/modules/cash-session.js';
 import store from '@stores/modules/expense-void.js';
+import expenseStore from '@stores/modules/expense.js';
 import { canVoidExpense, validExpenseVoidRecord, validateExpenseVoidReason } from '@utils/expense-utils.js';
 import { act, render, screen, waitFor, within } from '@/test/render.jsx';
 
 vi.mock('@api/expense.js', () => ({
     default: {
+        createExpense: vi.fn(),
         getExpenseList: vi.fn(),
         getExpense: vi.fn(),
         voidExpense: vi.fn()
@@ -20,6 +24,7 @@ vi.mock('@api/expense.js', () => ({
 }));
 vi.mock('@api/cash-session.js', () => ({
     default: {
+        getExpectedCash: vi.fn(),
         getSessionDetails: vi.fn(),
         getCurrentSession: vi.fn()
     }
@@ -89,6 +94,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     sessionStorage.clear();
     store.setState(store.getInitialState());
+    expenseStore.setState(expenseStore.getInitialState());
     cashStore.setState(cashStore.getInitialState());
     authStore.setState({
         authStatus: 'authenticated',
@@ -190,7 +196,7 @@ it('locks pending confirmation, renders original/server audit and drawer values,
     expect(dialog.getByRole('region', { name: 'Pengeluaran asli' })).toHaveTextContent('Asli');
     expect(dialog.getByRole('region', { name: 'Pembatalan tersimpan' })).toHaveTextContent('Audit server');
     expect(dialog.getByRole('region', { name: 'Pembatalan tersimpan' })).toHaveTextContent('manager');
-    expect(dialog.getByRole('region', { name: 'Dampak sesi menurut server' })).toHaveTextContent('876,5432');
+    expect(dialog.getByRole('region', { name: 'Dampak sesi menurut server' })).toHaveTextContent('Rp 877');
     expect(cashApi.getSessionDetails).toHaveBeenCalledWith(15, { timeout: 15000 });
     expect(cashStore.getState().currentSession.id).toBe(99);
     expect(expenseApi.getExpenseList).toHaveBeenCalledTimes(2);
@@ -320,6 +326,126 @@ it('retains confirmed results when refresh fails, and retries reads without anot
     await store.getState().submit();
     expect(store.getState().refreshError).toBe(false);
     expect(expenseApi.voidExpense).toHaveBeenCalledTimes(1);
+});
+
+it('posts a tagged expense, clears a failed session read after void, and opens a fresh form from history', async () => {
+    const session = {
+        id: 19,
+        status: 'OPEN',
+        expectedClosingCash: null
+    };
+    let record;
+    cashApi.getCurrentSession.mockResolvedValue(response(session));
+    cashApi.getSessionDetails.mockResolvedValue(response(session));
+    cashApi.getExpectedCash.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(response({
+        sessionId: 19,
+        expectedClosingCash: '95000'
+    }));
+    expenseApi.createExpense.mockImplementation(async request => {
+        record = {
+            ...row,
+            id: 6801,
+            amount: request.amount,
+            category: request.category,
+            description: request.description,
+            cashSessionId: request.expectedCashSessionId
+        };
+        return response(record);
+    });
+    expenseApi.getExpenseList.mockImplementation(async () => response({
+        content: [record],
+        totalPages: 1
+    }));
+    expenseApi.getExpense.mockImplementation(async () => response(record));
+    expenseApi.voidExpense.mockImplementation(async (_id, { reason }) => {
+        record = {
+            ...record,
+            voided: true,
+            canVoid: false,
+            voidBlockReason: 'ALREADY_VOIDED',
+            voidedReason: reason,
+            voidedBy: 'cashier',
+            voidedAt: '2026-11-29T02:59:59.999999729Z'
+        };
+        const posted = record;
+        record = {
+            ...record,
+            voidedAt: '2026-11-29T03:00:00Z'
+        };
+        return response(posted);
+    });
+
+    const user = userEvent.setup();
+    render(
+        <Routes>
+            <Route path="/expenses/new" element={ <ExpenseCreate /> } />
+            <Route path="/expenses" element={ <ExpenseHistory /> } />
+        </Routes>,
+        { route: '/expenses/new' }
+    );
+    await user.type(await screen.findByLabelText(/Nominal pengeluaran/), '25000');
+    await user.type(screen.getByLabelText(/Alasan \/ catatan/), 'QA-R68-EXP-6801');
+    await user.click(screen.getByRole('button', { name: 'Tinjau pengeluaran' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Catat pengeluaran' }));
+    await user.click(await screen.findByRole('link', { name: 'Lihat di riwayat' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Buka detail pengeluaran #6801' }));
+    await user.click(await screen.findByRole('button', { name: 'Batalkan pengeluaran' }));
+    await user.type(screen.getByLabelText(/Alasan pembatalan/), 'QA-R68-VOID-6801');
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi pembatalan' }));
+    const result = within(await screen.findByRole('dialog', { name: 'Hasil pembatalan pengeluaran #6801' }));
+    expect(await result.findByText(/Sebagian data sesi terbaru gagal dimuat/)).toBeInTheDocument();
+
+    await user.click(result.getByRole('button', { name: 'Muat detail terbaru' }));
+    await waitFor(() => expect(result.queryByText(/Sebagian data sesi terbaru gagal dimuat/)).not.toBeInTheDocument());
+    expect(await result.findByText('Rp 95.000')).toBeInTheDocument();
+    expect(store.getState().record.voidedAt).toBe('2026-11-29T03:00:00Z');
+    expect(result.queryByRole('button', { name: /Konfirmasi pembatalan|Pulihkan pembatalan/ })).not.toBeInTheDocument();
+    await user.click(result.getByRole('button', { name: 'Selesai' }));
+    await user.click(await screen.findByRole('link', { name: 'Catat pengeluaran' }));
+
+    expect(await screen.findByLabelText(/Nominal pengeluaran/)).toHaveValue('');
+    expect(screen.queryByRole('region', { name: 'Hasil pengeluaran dari server' })).not.toBeInTheDocument();
+    expect(expenseApi.createExpense).toHaveBeenCalledTimes(1);
+    expect(expenseApi.voidExpense).toHaveBeenCalledTimes(1);
+    expect(cashApi.getExpectedCash).toHaveBeenCalledWith(19, { timeout: 15000 });
+    expect(cashStore.getState().currentSession).toEqual(session);
+}, 15000);
+
+it('keeps a tagged unresolved expense when entering the form from history', async () => {
+    const session = {
+        id: 19,
+        status: 'OPEN'
+    };
+    cashApi.getCurrentSession.mockResolvedValue(response(session));
+    expenseApi.createExpense.mockRejectedValueOnce(new Error('response lost'));
+    expenseStore.getState().select();
+    await cashStore.getState().getCurrentSession();
+    await expenseStore.getState().submit({
+        ownerAccountId: '101',
+        request: {
+            amount: 25000,
+            category: 'STORE_OPERATIONAL',
+            description: 'QA-R68-EXP-RECOVERY',
+            expectedCashSessionId: 19
+        }
+    });
+    const attempt = expenseStore.getState().attempt;
+    expect(attempt?.request.description).toBe('QA-R68-EXP-RECOVERY');
+
+    const user = userEvent.setup();
+    render(
+        <Routes>
+            <Route path="/expenses/new" element={ <ExpenseCreate /> } />
+            <Route path="/expenses" element={ <ExpenseHistory /> } />
+        </Routes>,
+        { route: '/expenses' }
+    );
+    await user.click(screen.getByRole('link', { name: 'Catat pengeluaran' }));
+
+    expect(await screen.findByText(/Hasil pengeluaran belum pasti/)).toBeInTheDocument();
+    expect(expenseStore.getState().attempt).toEqual(attempt);
+    expect(expenseApi.createExpense).toHaveBeenCalledTimes(1);
 });
 
 it('blocks another account from displaying or replaying an unresolved attempt', async () => {

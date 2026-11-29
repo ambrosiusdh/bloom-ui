@@ -71,6 +71,91 @@ describe('BloomMoneyField', () => {
         expect(onValueChange).toHaveBeenLastCalledWith('500.50.1', expect.anything());
     });
 
+    it.each([
+        ['-1', '-1'],
+        ['-0,0001', '-0.0001'],
+        ['1e2', '1e2'],
+        ['1,,2', '1..2'],
+        ['1.2', '1.2'],
+        ['0,00001', '0.00001']
+    ])('preserves invalid Indonesian input %s when typed or pasted', async (display, canonical) => {
+        const user = userEvent.setup();
+        const onRawValue = vi.fn();
+        render(
+            <ControlledMoneyField
+                groupSeparator="."
+                decimalSeparator=","
+                onRawValue={ onRawValue }
+            />
+        );
+        const input = screen.getByLabelText('Nominal');
+
+        await user.type(input, display);
+        expect(input).toHaveValue(display);
+        expect(onRawValue).toHaveBeenLastCalledWith(canonical, expect.anything());
+
+        await user.clear(input);
+        await user.paste(display);
+        expect(input).toHaveValue(display);
+        expect(onRawValue).toHaveBeenLastCalledWith(canonical, expect.anything());
+    });
+
+    it.each(['type', 'paste'])('keeps dot-decimal input exact when entered by %s', async method => {
+        const user = userEvent.setup();
+        const onRawValue = vi.fn();
+        render(
+            <ControlledMoneyField
+                groupSeparator="."
+                decimalSeparator=","
+                onRawValue={ onRawValue }
+            />
+        );
+        const input = screen.getByLabelText('Nominal');
+        await user.click(input);
+
+        for (const draft of ['12500.00', '12500.01', '1.00001', '1.00']) {
+            await user.clear(input);
+            if (method === 'type') {
+                await user.type(input, draft);
+            } else {
+                await user.paste(draft);
+            }
+            expect(onRawValue).toHaveBeenLastCalledWith(draft, expect.anything());
+        }
+    });
+
+    it('preserves negative and malformed drafts with the default separators too', async () => {
+        const user = userEvent.setup();
+        const onRawValue = vi.fn();
+        render(<ControlledMoneyField onRawValue={ onRawValue } />);
+        const input = screen.getByLabelText('Nominal');
+
+        for (const value of ['-1', '-0.0001', '1e2', '1,2', 'Rp 1']) {
+            await user.clear(input);
+            await user.paste(value);
+            expect(input).toHaveValue(value);
+            expect(onRawValue).toHaveBeenLastCalledWith(value, expect.anything());
+        }
+    });
+
+    it('retains all four decimal places when valid grouped amounts are pasted', async () => {
+        const user = userEvent.setup();
+        const onRawValue = vi.fn();
+        render(
+            <ControlledMoneyField
+                groupSeparator="."
+                decimalSeparator=","
+                onRawValue={ onRawValue }
+            />
+        );
+        const input = screen.getByLabelText('Nominal');
+        await user.click(input);
+        await user.paste('1.234.567,1200');
+
+        expect(input).toHaveValue('1.234.567,1200');
+        expect(onRawValue).toHaveBeenLastCalledWith('1234567.1200', expect.anything());
+    });
+
     it('deletes the preceding digit when Backspace is pressed after a group separator', async () => {
         const user = userEvent.setup();
         render(<ControlledMoneyField />);

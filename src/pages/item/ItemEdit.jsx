@@ -21,6 +21,7 @@ import {
     useBreadcrumbStore,
     useItemStore
 } from '@stores/index.js';
+import { toRupiahRequestAmount, validateMoney } from '@utils/money-utils.js';
 import { formatQuantity } from '@utils/quantity-utils.js';
 
 const UNIT_OF_MEASURE_OPTIONS = [
@@ -64,30 +65,10 @@ const FIELD_ORDER = [
     'fractionalQuantityAllowed'
 ];
 
-const DECIMAL_PATTERN = /^\d+(?:[.,]\d+)?$/;
 const MEASUREMENT_LOCK_ID = 'item-measurement-lock-explanation';
 const FRACTIONAL_POLICY_HELP_ID = 'item-fractional-policy-help';
 
 const normalizeDecimal = value => String(value ?? '').trim().replace(',', '.');
-
-const validatePrice = value => {
-    const trimmedValue = String(value ?? '').trim();
-    if (!trimmedValue) {
-        return 'Harga jual wajib diisi.';
-    }
-    if (!DECIMAL_PATTERN.test(trimmedValue)) {
-        return 'Gunakan angka tanpa pemisah ribuan; desimal boleh memakai koma atau titik.';
-    }
-
-    const [integerPart, fractionalPart = ''] = normalizeDecimal(trimmedValue).split('.');
-    if (integerPart.length > 15) {
-        return 'Maksimal 15 angka sebelum tanda desimal.';
-    }
-    if (fractionalPart.length > 4) {
-        return 'Maksimal 4 angka di belakang tanda desimal.';
-    }
-    return '';
-};
 
 const getValidationErrors = (formData, lockState) => ({
     ...EMPTY_ERRORS,
@@ -104,7 +85,7 @@ const getValidationErrors = (formData, lockState) => ({
     description: formData.description.length > 255
         ? 'Deskripsi maksimal 255 karakter.'
         : '',
-    price: validatePrice(formData.price),
+    price: validateMoney(normalizeDecimal(formData.price), 'Harga jual'),
     baseUnitOfMeasure: lockState.baseUnitOfMeasureLocked
         ? ''
         : UNIT_OF_MEASURE_OPTIONS.some(option => option.value === formData.baseUnitOfMeasure)
@@ -143,7 +124,7 @@ const createUpdatePayload = (formData, lockState) => {
         name: formData.name.trim(),
         sku: formData.sku.trim(),
         description: formData.description.trim(),
-        price: normalizeDecimal(formData.price)
+        price: toRupiahRequestAmount(normalizeDecimal(formData.price))
     };
 
     if (!lockState.baseUnitOfMeasureLocked) {
@@ -507,7 +488,7 @@ export default function ItemEdit() {
                             disabled={ interactionDisabled }
                             error={ !!errorData.price }
                             helperText={ errorData.price
-                                || 'Tanpa pemisah ribuan; maksimal 4 desimal dan tidak dibulatkan.' }
+                                || 'Masukkan harga dalam rupiah utuh tanpa pemisah ribuan.' }
                             onChange={ handleFieldChange }
                             onBlur={ () => handleFieldBlur('price') }
                             size="small"

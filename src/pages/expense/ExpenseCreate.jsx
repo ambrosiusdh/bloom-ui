@@ -114,6 +114,7 @@ export default function ExpenseCreate() {
         }
         setConfirmation({
             ownerAccountId,
+            draft,
             request: expenseRequest(draft, cash.currentSession.id)
         });
     };
@@ -289,7 +290,7 @@ export default function ExpenseCreate() {
                                         required
                                         disabled={ locked || !!confirmation }
                                         error={ !!errors.amount }
-                                        helperText={ errors.amount || 'Gunakan koma untuk desimal, maksimal 4 angka.' }
+                                        helperText={ errors.amount || 'Masukkan nominal dalam rupiah utuh.' }
                                     />
                                     <TextField
                                         select

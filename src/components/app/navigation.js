@@ -233,11 +233,19 @@ const routeBreadcrumbs = [
     }
 ];
 
-export const getRouteBreadcrumbs = pathname => {
+export const getRouteBreadcrumbs = (pathname, from) => {
     const route = routeBreadcrumbs.find(candidate => matchPath({
         path: candidate.path,
         end: true
     }, pathname));
+
+    if (route?.path === '/goods-receipts/:code' && typeof from === 'string'
+        && (from === '/payables' || from.startsWith('/payables?'))) {
+        return ['Pembelian', {
+            to: from,
+            label: 'Utang Pemasok'
+        }, 'Detail utang penerimaan'];
+    }
 
     return route?.breadcrumbs || ['Halaman tidak ditemukan'];
 };

@@ -20,7 +20,7 @@ vi.mock('@api/expense.js', () => ({ default: { createExpense: vi.fn() }, EXPENSE
 vi.mock('@api/cash-session.js', () => ({ default: { getCurrentSession: vi.fn() } }));
 const response = data => ({ data: { data } });
 const session = { id: 15, status: 'OPEN' };
-const saved = { id: 29, cashSessionId: 15, amount: '25.1250', category: 'FOOD_AND_DRINK', description: 'Dari server',
+const saved = { id: 29, cashSessionId: 15, amount: '25.0000', category: 'FOOD_AND_DRINK', description: 'Dari server',
     operationalExpense: true, voided: false, canVoid: true, voidBlockReason: null,
     createdAt: '2026-09-10T02:00:00Z', createdBy: 'cashier-a' };
 const savedForRequest = (request, overrides = {}) => ({
@@ -36,7 +36,7 @@ const intent = () => ({
     ownerAccountId: expenseStore.getState().ownerAccountId,
     request: expenseRequest(expenseStore.getState().draft, 15)
 });
-const fill = async user => { await user.type(screen.getByLabelText(/Nominal pengeluaran/), '25,125'); };
+const fill = async user => { await user.type(screen.getByLabelText(/Nominal pengeluaran/), '25,000'); };
 const confirm = async user => {
     await user.click(screen.getByRole('button', { name: 'Tinjau pengeluaran' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Catat pengeluaran' }));
@@ -57,9 +57,9 @@ beforeEach(() => {
     expenseApi.createExpense.mockImplementation(request => Promise.resolve(response(savedForRequest(request))));
 });
 
-it('validates the exact six categories, positive decimal amount, and conditional description', () => {
+it('validates the exact six categories, positive whole-rupiah amount, and conditional description', () => {
     for (const category of Object.keys(EXPENSE_CATEGORIES)) {
-        expect(Object.values(validateExpense({ amount: '999999999999999.9999', category, description: 'Alasan' })).some(Boolean)).toBe(false);
+        expect(Object.values(validateExpense({ amount: '999999999999999.0000', category, description: 'Alasan' })).some(Boolean)).toBe(false);
     }
     for (const amount of ['', '0', '-1', '1.00001', '1000000000000000', '1e3', '1,5']) {
         expect(validateExpense({ amount, category: 'OTHER', description: '' }).amount).not.toBe('');
@@ -68,7 +68,7 @@ it('validates the exact six categories, positive decimal amount, and conditional
     expect(validateExpense({ amount: '1', category: 'FAKE', description: 'a'.repeat(256) })).toMatchObject({ category: expect.any(String), description: expect.any(String) });
     expect(validCreatedExpenseRecord(saved, {
         expectedCashSessionId: 15,
-        amount: '25.125',
+        amount: 25,
         category: 'FOOD_AND_DRINK',
         description: 'Dari server'
     })).toBe(true);
@@ -121,7 +121,7 @@ it('focuses associated validation errors and supports keyboard confirmation, can
     const feedback = await screen.findByText('Pengeluaran tercatat.');
     await waitFor(() => expect(feedback.closest('[role="status"]')).toHaveFocus());
     expect(screen.getByRole('article')).toHaveTextContent('Darurat');
-    expect(expenseApi.createExpense).toHaveBeenCalledWith({ expectedCashSessionId: 15, amount: '25.125', category: 'OTHER', description: 'Darurat' }, expect.stringMatching(/^expense-/));
+    expect(expenseApi.createExpense).toHaveBeenCalledWith({ expectedCashSessionId: 15, amount: 25, category: 'OTHER', description: 'Darurat' }, expect.stringMatching(/^expense-/));
     expect(cashApi.getCurrentSession).toHaveBeenCalledWith({ timeout: 15000 });
     await user.click(screen.getByRole('button', { name: 'Catat pengeluaran berikutnya' }));
     expect(screen.getByLabelText(/Nominal pengeluaran/)).toHaveFocus();
@@ -160,13 +160,13 @@ it('preserves drafts after a session race and requires another confirmation afte
     await confirm(user);
     expect(await screen.findByText(/Sesi kas sudah berubah/)).toBeInTheDocument();
     expect(expenseApi.createExpense).not.toHaveBeenCalled();
-    expect(screen.getByLabelText(/Nominal pengeluaran/)).toHaveValue('25,125');
+    expect(screen.getByLabelText(/Nominal pengeluaran/)).toHaveValue('25,000');
     cashApi.getCurrentSession.mockResolvedValue(response({ id: 16, status: 'OPEN' }));
     expenseApi.createExpense.mockRejectedValueOnce({ status: 409, domainCode: 'cash_session_conflict' });
     await confirm(user);
     expect(await screen.findByText(/Sesi kas sudah berubah/)).toBeInTheDocument();
     expect(expenseStore.getState().attempt).toBeNull();
-    expect(screen.getByLabelText(/Nominal pengeluaran/)).toHaveValue('25,125');
+    expect(screen.getByLabelText(/Nominal pengeluaran/)).toHaveValue('25,000');
 });
 
 it.each([400, 401, 403, 422])('preserves editable input on a definitive first-attempt HTTP %s rejection', async status => {
@@ -174,7 +174,7 @@ it.each([400, 401, 403, 422])('preserves editable input on a definitive first-at
     const user = userEvent.setup(); render(<ExpenseCreate />); await fill(user); await confirm(user);
     expect(await screen.findByText(/Server menolak permintaan/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Nominal pengeluaran/)).toBeEnabled();
-    expect(screen.getByLabelText(/Nominal pengeluaran/)).toHaveValue('25,125');
+    expect(screen.getByLabelText(/Nominal pengeluaran/)).toHaveValue('25,000');
 });
 
 it.each([409, 500, 401])('retains the uncertain original attempt after replay fails with HTTP %s', async status => {
@@ -335,7 +335,7 @@ it.each([undefined, 0])('quarantines legacy username and pre-session intent (%s)
 
 it.each([
     { cashSessionId: 16 },
-    { amount: '25.1251' },
+    { amount: '26' },
     { category: 'CHARITY' },
     { description: 'Catatan lain' }
 ])('does not accept mismatched returned facts as success: %j', async changed => {

@@ -12,7 +12,7 @@ describe('ItemDetailModal', () => {
                 itemData={ {
                     name: 'Kain katun',
                     sku: 'KAIN-00001',
-                    price: '23456.7500',
+                    price: '23457.0000',
                     stockQuantity: 999,
                     stockStore: '12.5000',
                     stockWarehouse: '0.0001',
@@ -29,7 +29,7 @@ describe('ItemDetailModal', () => {
 
         expect(screen.getByText('12,5 meter')).toBeInTheDocument();
         expect(screen.getByText('0,0001 meter')).toBeInTheDocument();
-        expect(screen.getByText('Rp 23.456,75')).toBeInTheDocument();
+        expect(screen.getByText('Rp 23.457')).toBeInTheDocument();
         expect(screen.getByText('Nonaktif')).toBeInTheDocument();
         expect(screen.getByText('Sudah ada')).toBeInTheDocument();
         expect(screen.getByText('Terkunci karena sudah ada pergerakan stok')).toBeInTheDocument();

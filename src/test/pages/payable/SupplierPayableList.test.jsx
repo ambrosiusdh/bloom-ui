@@ -77,6 +77,7 @@ describe('SupplierPayableList FE-27 read workflow', () => {
         expect(goodsReceiptApi.getGoodsReceiptList).toHaveBeenCalledWith({
             page: 1,
             size: 10,
+            sort: 'createdAt,id,desc',
             exactCode: code
         }, expect.any(Object), { useLoader: false });
     });
@@ -108,11 +109,22 @@ describe('SupplierPayableList FE-27 read workflow', () => {
         expect(screen.getByText('Sisa: Rp 100.000')).toBeInTheDocument();
         expect(screen.getByText('Sisa: Rp 50.000')).toBeInTheDocument();
         expect(screen.getByText('Sisa: Rp 0')).toBeInTheDocument();
-        expect(screen.getByText(formatDate(receipts[0].receivedDate))).toBeInTheDocument();
+        expect(screen.getByText(`Diterima ${ formatDate(receipts[0].receivedDate) }`)).toBeInTheDocument();
+        expect(screen.getAllByRole('link', { name: /^Buka detail utang / })
+            .map(link => link.getAttribute('aria-label'))).toEqual([
+            'Buka detail utang GR/IX-2026/0001',
+            'Buka detail utang GR/IX-2026/0002',
+            'Buka detail utang GR/IX-2026/0003'
+        ]);
 
         expect(goodsReceiptApi.getGoodsReceiptList).toHaveBeenCalledTimes(1);
         expect(goodsReceiptApi.getGoodsReceiptList).toHaveBeenCalledWith(
-            { page: 2, size: 25, supplierName: 'Nusantara' },
+            {
+                page: 2,
+                size: 25,
+                sort: 'createdAt,id,desc',
+                supplierName: 'Nusantara'
+            },
             { signal: expect.any(AbortSignal) },
             { useLoader: false }
         );
@@ -136,7 +148,12 @@ describe('SupplierPayableList FE-27 read workflow', () => {
         expect(await screen.findByText('Tidak ada penerimaan yang cocok')).toBeInTheDocument();
         await waitFor(() => expect(goodsReceiptApi.getGoodsReceiptList).toHaveBeenCalledTimes(2));
         expect(goodsReceiptApi.getGoodsReceiptList.mock.calls[1][0])
-            .toEqual({ page: 1, size: 10, code: 'GR-404' });
+            .toEqual({
+                page: 1,
+                size: 10,
+                sort: 'createdAt,id,desc',
+                code: 'GR-404'
+            });
     });
 
     it('keeps discovery URL-backed and exposes range and previous/next paging', async () => {
@@ -147,7 +164,7 @@ describe('SupplierPayableList FE-27 read workflow', () => {
             route: '/payables?key=code&q=GR&page=2&size=10'
         });
 
-        expect(await screen.findByText('11–13 dari 30 penerimaan · Terbaru lebih dulu'))
+        expect(await screen.findByText('11–13 dari 30 penerimaan · Urutan waktu pencatatan terbaru'))
             .toBeInTheDocument();
         expect(screen.getByText('Halaman 2 dari 3')).toBeInTheDocument();
         expect(screen.getByRole('table')).toHaveClass('!block', 'xl:!table');
@@ -159,6 +176,7 @@ describe('SupplierPayableList FE-27 read workflow', () => {
             {
                 page: 3,
                 size: 10,
+                sort: 'createdAt,id,desc',
                 code: 'GR'
             },
             { signal: expect.any(AbortSignal) },

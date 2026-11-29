@@ -407,6 +407,7 @@ export default function GoodsReceiptCreate() {
 
                     <ReceiptInitialPayment
                         payment={ draft.initialPayment || null }
+                        inputEstimate={ inputEstimate }
                         disabled={ locked || reviewing }
                         onChange={ payment => change('initialPayment', payment) }
                         errors={ mergedErrors }

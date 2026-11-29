@@ -85,8 +85,9 @@ const useExpenseStore = create(persist((set, get) => ({
     },
 
     next: () => {
-        if (canUseExpense(get()) && get().result && !get().pending) {
-            set(createExpenseState(get().ownerAccountId));
+        const state = get();
+        if (canUseExpense(state) && state.result && !state.attempt && !state.pending) {
+            set(createExpenseState(state.ownerAccountId));
         }
     },
 
@@ -124,8 +125,7 @@ const useExpenseStore = create(persist((set, get) => ({
                     }, confirmation.request.expectedCashSessionId)
                 };
             }
-            const { amount, category, description } = attempt.request;
-            const draft = { amount, category, description: description || '' };
+            const draft = replay ? get().draft : confirmation.draft ?? get().draft;
             try {
                 sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
                     version: 0,

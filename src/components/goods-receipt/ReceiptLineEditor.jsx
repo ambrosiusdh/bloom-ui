@@ -1,6 +1,7 @@
 import { Button, MenuItem, TextField } from '@mui/material';
 import PropTypes from 'prop-types';
 
+import BloomMoneyField from '@components/_ui/BloomMoneyField.jsx';
 import BloomQuantityField from '@components/_ui/BloomQuantityField.jsx';
 import { validateReceiptDecimal } from '@components/goods-receipt/receipt-create.js';
 import { canDecrementQuantityByOne, formatUnitOfMeasure } from '@utils/quantity-utils.js';
@@ -56,12 +57,14 @@ export default function ReceiptLineEditor({ line, index, disabled, errors, onCha
                 <MenuItem value="STORE">Toko (STORE)</MenuItem>
                 <MenuItem value="WAREHOUSE">Gudang (WAREHOUSE)</MenuItem>
             </TextField>
-            <TextField
+            <BloomMoneyField
                 { ...field('purchasePrice') }
                 label={ `Harga beli baris ${ index + 1 } (Rp/${ formatUnitOfMeasure(item.baseUnitOfMeasure) })` }
-                slotProps={ { htmlInput: { inputMode: 'decimal' } } }
-                onChange={ event => onChange('purchasePrice', event.target.value) }
-                helperText={ field('purchasePrice').helperText || 'Harga per satuan dasar; maksimal 4 desimal.' }
+                groupSeparator="."
+                decimalSeparator=","
+                currencySymbol={ null }
+                onValueChange={ value => onChange('purchasePrice', value) }
+                helperText={ field('purchasePrice').helperText || 'Harga per satuan dasar dalam rupiah utuh.' }
             />
             <Button
                 type="button"

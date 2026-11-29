@@ -1,6 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { preserveMoneyTokens } from '@api/money-response.js';
 import Dashboard from '@pages/dashboard/Dashboard.jsx';
 import useDashboardStore from '@stores/modules/dashboard.js';
 import { act, fireEvent, render, screen, waitFor, within } from '@/test/render.jsx';
@@ -229,14 +230,14 @@ describe('Release 1 operational dashboard', () => {
         const chart = screen.getByRole('region', { name: 'Penjualan 7 hari terakhir' });
         const attention = screen.getByRole('complementary', { name: 'Perlu perhatian' });
 
-        expect(within(sales).getByText('Rp 250.000,125')).toBeInTheDocument();
+        expect(within(sales).getByText('Rp 250.000')).toBeInTheDocument();
         expect(within(sales).getByLabelText('12 transaksi penjualan hari ini'))
             .toBeInTheDocument();
         expect(within(cashSession).getByText(/Dibuka oleh admin pada/)).toBeInTheDocument();
-        expect(within(cashSession).getByText('Rp 249.999,625')).toBeInTheDocument();
-        expect(within(expenses).getByText('Rp 5.000,5')).toBeInTheDocument();
-        expect(within(payables).getByText('Rp 82.500,25')).toBeInTheDocument();
-        expect(within(chart).getByLabelText('Total penjualan tujuh hari Rp 450.000,375'))
+        expect(within(cashSession).getByText('Rp 250.000')).toBeInTheDocument();
+        expect(within(expenses).getByText('Rp 5.001')).toBeInTheDocument();
+        expect(within(payables).getByText('Rp 82.500')).toBeInTheDocument();
+        expect(within(chart).getByLabelText('Total penjualan tujuh hari Rp 450.000'))
             .toBeInTheDocument();
         expect(within(chart).getByText('20 transaksi dalam 7 hari')).toBeInTheDocument();
         expect(within(attention).getByText('Kain habis')).toBeInTheDocument();
@@ -256,6 +257,17 @@ describe('Release 1 operational dashboard', () => {
             .toHaveAttribute('href', '/items');
     });
 
+    it('renders the exact rupiah digits from a JSON aggregate above the safe integer range', async () => {
+        const wireBody = JSON.stringify(populatedOverview).replace(
+            '"450000.3750"', '9007199254740993'
+        );
+        dashboardApi.getOperationalOverview.mockResolvedValue(response(JSON.parse(preserveMoneyTokens(wireBody))));
+        render(<Dashboard />, { route: '/dashboard' });
+
+        expect(await screen.findByLabelText('Total penjualan tujuh hari Rp 9.007.199.254.740.993'))
+            .toBeInTheDocument();
+    });
+
     it('makes every sales day keyboard reachable and shows exact selected-day detail', async () => {
         const user = userEvent.setup();
         dashboardApi.getOperationalOverview.mockResolvedValue(response(populatedOverview));
@@ -267,7 +279,7 @@ describe('Release 1 operational dashboard', () => {
         expect(days.every(day => day.getAttribute('tabindex') !== '-1')).toBe(true);
         expect(days[6]).toHaveAttribute('aria-pressed', 'true');
         expect(within(chart).getByLabelText(
-            'Rincian hari terpilih 12 September 2026, Rp 250.000,125, 12 transaksi'
+            'Rincian hari terpilih 12 September 2026, Rp 250.000, 12 transaksi'
         )).toBeInTheDocument();
 
         days[5].focus();
@@ -311,7 +323,7 @@ describe('Release 1 operational dashboard', () => {
 
         expect((await screen.findByText('Data dashboard berhasil diperbarui.'))
             .closest('[role="status"]')).toBeInTheDocument();
-        expect(screen.getByLabelText('Total penjualan hari ini Rp 250.000,125'))
+        expect(screen.getByLabelText('Total penjualan hari ini Rp 250.000'))
             .toBeInTheDocument();
         expect(dashboardApi.getOperationalOverview).toHaveBeenCalledTimes(3);
     });

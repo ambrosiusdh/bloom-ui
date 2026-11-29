@@ -1,23 +1,12 @@
-const DECIMAL_PATTERN = /^\d+(?:\.\d+)?$/;
-const DECIMAL_SCALE = 10000n;
+import {
+    readWholeRupiah,
+    roundRupiahLine,
+    toRupiahRequestAmount,
+    validateMoney
+} from '@utils/money-utils.js';
+import { toScaledQuantity, validateQuantity } from '@utils/quantity-utils.js';
 
 export const SALE_CHECKOUT_RECOVERY_STORAGE_KEY = 'bloom-sale-checkout-recovery-v1';
-
-const toScaledDecimal = value => {
-    const normalized = String(value ?? '').trim().replace(',', '.');
-    if (!/^\d+(?:\.\d{0,4})?$/.test(normalized)) return null;
-
-    const [integerPart, fractionalPart = ''] = normalized.split('.');
-    return (BigInt(integerPart || '0') * DECIMAL_SCALE)
-        + BigInt(fractionalPart.padEnd(4, '0'));
-};
-
-const fromScaledDecimal = value => {
-    const integerPart = value / DECIMAL_SCALE;
-    const fractionalPart = String(value % DECIMAL_SCALE).padStart(4, '0').replace(/0+$/, '');
-
-    return fractionalPart ? `${ integerPart }.${ fractionalPart }` : String(integerPart);
-};
 
 export const PAYMENT_TYPES = Object.freeze({
     CASH: 'CASH',
@@ -30,85 +19,95 @@ export const createSaleIdempotencyKey = () => {
     return `sale-${ identifier }`;
 };
 
-export const validatePaidAmount = value => {
-    const trimmedValue = value.trim();
-    if (!trimmedValue) return 'Jumlah pembayaran wajib diisi.';
-    if (!DECIMAL_PATTERN.test(trimmedValue)) return 'Masukkan nominal uang yang valid.';
+export const validatePaidAmount = value => validateMoney(value, 'Jumlah pembayaran');
 
-    const [integerPart, fractionalPart = ''] = trimmedValue.split('.');
-    if (integerPart.length > 15) return 'Maksimal 15 angka sebelum tanda desimal.';
-    if (fractionalPart.length > 4) return 'Maksimal 4 angka di belakang tanda desimal.';
+export const validateDiscountAmount = value => value.trim() ? validateMoney(value, 'Diskon') : '';
+
+export const validateTender = (paidAmount, totalAmount, paymentType) => {
+    const error = validatePaidAmount(paidAmount);
+    if (error) return error;
+
+    const paid = readWholeRupiah(paidAmount);
+    const total = readWholeRupiah(totalAmount);
+    if (paymentType === PAYMENT_TYPES.QRIS && paid !== total) {
+        return 'Nominal QRIS harus sama dengan perkiraan total penjualan.';
+    }
+    if (paymentType === PAYMENT_TYPES.CASH && paid < total) {
+        return 'Uang tunai diterima kurang dari perkiraan total penjualan.';
+    }
     return '';
 };
 
-export const validateDiscountAmount = value => {
-    const trimmedValue = value.trim();
-    if (!trimmedValue) return '';
-    if (!DECIMAL_PATTERN.test(trimmedValue)) return 'Masukkan nominal diskon yang valid.';
-
-    const [integerPart, fractionalPart = ''] = trimmedValue.split('.');
-    if (integerPart.length > 15) return 'Maksimal 15 angka sebelum tanda desimal.';
-    if (fractionalPart.length > 4) return 'Maksimal 4 angka di belakang tanda desimal.';
-    return '';
-};
+const saleLocation = item => item.stockLocation ?? 'STORE';
 
 export const getAdvisorySaleEstimate = (items, discountAmount = '0') => {
-    const lineAmounts = {};
-    let subtotal = 0n;
+    const groupedLines = new Map();
     let hasInvalidLine = false;
 
-    items.forEach(item => {
-        const price = toScaledDecimal(item.price);
-        const quantity = toScaledDecimal(item.quantity);
-
-        if (price === null || quantity === null) {
+    for (const item of items) {
+        const price = readWholeRupiah(item.price);
+        if (price === null || price < 0n || validateQuantity(
+            item.quantity, item.fractionalQuantityAllowed ?? true
+        )) {
             hasInvalidLine = true;
-            return;
+            continue;
         }
 
-        const lineAmount = ((price * quantity) + (DECIMAL_SCALE / 2n)) / DECIMAL_SCALE;
-        lineAmounts[item.sku] = fromScaledDecimal(lineAmount);
-        subtotal += lineAmount;
-    });
+        const key = JSON.stringify([item.sku, saleLocation(item)]);
+        const quantity = toScaledQuantity(item.quantity);
+        const existing = groupedLines.get(key);
+        groupedLines.set(key, {
+            price,
+            quantity: (existing?.quantity ?? 0n) + quantity
+        });
+    }
 
-    const discount = toScaledDecimal(discountAmount) ?? 0n;
-    const total = subtotal > discount ? subtotal - discount : 0n;
+    const lineAmounts = {};
+    let subtotal = 0n;
+    for (const [key, { price, quantity }] of groupedLines) {
+        const lineAmount = roundRupiahLine(quantity, price);
+        lineAmounts[key] = String(lineAmount);
+        subtotal += lineAmount;
+    }
+
+    const discount = readWholeRupiah(discountAmount);
+    const total = subtotal - (discount ?? 0n);
 
     return {
         lineAmounts,
-        subtotalAmount: fromScaledDecimal(subtotal),
-        totalAmount: fromScaledDecimal(total),
+        subtotalAmount: String(subtotal),
+        totalAmount: String(total),
         hasInvalidLine
     };
 };
 
 export const getAdvisoryCashChange = (paidAmount, totalAmount) => {
-    const paid = toScaledDecimal(paidAmount);
-    const total = toScaledDecimal(totalAmount);
+    const paid = readWholeRupiah(paidAmount);
+    const total = readWholeRupiah(totalAmount);
 
-    if (paid === null || total === null || paid < total) return null;
+    if (validatePaidAmount(paidAmount) || total === null || total <= 0n || paid < total) return null;
 
-    return fromScaledDecimal(paid - total);
+    return String(paid - total);
 };
 
 export const getAdvisoryCashShortcuts = totalAmount => {
-    const total = toScaledDecimal(totalAmount);
-    if (total === null) return [];
+    const total = readWholeRupiah(totalAmount);
+    if (total === null || total <= 0n) return [];
 
-    const wholeRupiah = (total + DECIMAL_SCALE - 1n) / DECIMAL_SCALE;
-    const step = wholeRupiah <= 100000n
+    const step = total <= 100000n
         ? 10000n
-        : wholeRupiah <= 500000n
+        : total <= 500000n
             ? 50000n
             : 100000n;
-    const firstRoundedTender = ((wholeRupiah + step - 1n) / step) * step;
+    const firstRoundedTender = ((total + step - 1n) / step) * step;
     const candidateValues = [
-        fromScaledDecimal(total),
+        String(total),
         String(firstRoundedTender),
         String(firstRoundedTender + step)
     ];
 
-    return candidateValues.filter((value, index) => candidateValues.indexOf(value) === index);
+    return candidateValues.filter((value, index) =>
+        candidateValues.indexOf(value) === index && !validatePaidAmount(value));
 };
 
 export const createSaleRequest = (
@@ -118,14 +117,14 @@ export const createSaleRequest = (
     discountAmount = '0',
     description = ''
 ) => ({
-    discountAmount: discountAmount.trim() || '0',
-    paidAmount: paidAmount.trim(),
+    discountAmount: toRupiahRequestAmount(discountAmount.trim() || '0'),
+    paidAmount: toRupiahRequestAmount(paidAmount),
     description: description.trim(),
     paymentType,
     saleItemList: items.map(item => ({
         itemSku: item.sku,
         quantity: item.quantity,
-        stockLocation: 'STORE'
+        stockLocation: saleLocation(item)
     }))
 });
 
@@ -134,8 +133,8 @@ export const getSaleRequestSignature = request => JSON.stringify(request);
 const hasValidCheckoutRequest = request => request
     && typeof request === 'object'
     && Object.values(PAYMENT_TYPES).includes(request.paymentType)
-    && typeof request.paidAmount === 'string'
-    && typeof request.discountAmount === 'string'
+    && ['string', 'number'].includes(typeof request.paidAmount)
+    && ['string', 'number'].includes(typeof request.discountAmount)
     && typeof request.description === 'string'
     && Array.isArray(request.saleItemList)
     && request.saleItemList.length > 0
@@ -143,7 +142,7 @@ const hasValidCheckoutRequest = request => request
         && typeof line.itemSku === 'string'
         && !!line.itemSku
         && typeof line.quantity === 'string'
-        && line.stockLocation === 'STORE');
+        && ['STORE', 'WAREHOUSE'].includes(line.stockLocation));
 
 const hasValidCheckoutAttempt = attempt => attempt
     && typeof attempt === 'object'
@@ -176,6 +175,19 @@ export const readSaleCheckoutRecovery = ownerAccountId => {
     try {
         const persistedState = JSON.parse(rawState);
         const attempt = persistedState?.attempt;
+        const completed = persistedState?.completed;
+
+        if (persistedState?.version === 1 && !attempt && typeof completed?.key === 'string'
+            && completed.key && typeof completed.sale?.code === 'string' && completed.sale.code
+            && typeof completed.ownerAccountId === 'string' && completed.ownerAccountId === persistedState.ownerAccountId
+            && Object.values(PAYMENT_TYPES).includes(completed.sale.paymentType)) {
+            return ownerAccountId && persistedState.ownerAccountId === ownerAccountId
+                ? {
+                    status: 'completed',
+                    completed
+                }
+                : { status: 'empty' };
+        }
 
         if (persistedState?.version !== 1 || !hasValidCheckoutAttempt(attempt)
             || persistedState.ownerAccountId !== attempt.ownerAccountId) {
@@ -195,16 +207,11 @@ export const readSaleCheckoutRecovery = ownerAccountId => {
     }
 };
 
-export const persistSaleCheckoutAttempt = (ownerAccountId, attempt) => {
-    if (!ownerAccountId || attempt?.ownerAccountId !== ownerAccountId
-        || !hasValidCheckoutAttempt(attempt)) {
-        throw new Error('Checkout recovery identity or request is invalid.');
-    }
-
+const persistCheckoutState = (ownerAccountId, state) => {
     const serializedState = JSON.stringify({
         version: 1,
         ownerAccountId,
-        attempt
+        ...state
     });
 
     sessionStorage.setItem(SALE_CHECKOUT_RECOVERY_STORAGE_KEY, serializedState);
@@ -212,6 +219,19 @@ export const persistSaleCheckoutAttempt = (ownerAccountId, attempt) => {
     if (sessionStorage.getItem(SALE_CHECKOUT_RECOVERY_STORAGE_KEY) !== serializedState) {
         throw new Error('Checkout recovery state was not durably stored.');
     }
+};
+
+export const persistSaleCheckoutAttempt = (ownerAccountId, attempt) => {
+    if (!ownerAccountId || attempt?.ownerAccountId !== ownerAccountId
+        || !hasValidCheckoutAttempt(attempt)) {
+        throw new Error('Checkout recovery identity or request is invalid.');
+    }
+
+    persistCheckoutState(ownerAccountId, { attempt });
+};
+
+export const persistSaleCheckoutResult = (ownerAccountId, completed) => {
+    persistCheckoutState(ownerAccountId, { completed });
 };
 
 export const clearSaleCheckoutRecovery = (ownerAccountId, expectedKey) => {
@@ -222,7 +242,7 @@ export const clearSaleCheckoutRecovery = (ownerAccountId, expectedKey) => {
         const persistedState = JSON.parse(rawState);
         if (persistedState?.version === 1
             && persistedState.ownerAccountId === ownerAccountId
-            && persistedState.attempt?.key === expectedKey) {
+            && (persistedState.attempt?.key === expectedKey || persistedState.completed?.key === expectedKey)) {
             sessionStorage.removeItem(SALE_CHECKOUT_RECOVERY_STORAGE_KEY);
         }
     } catch {

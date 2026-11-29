@@ -12,9 +12,10 @@ import {
 } from '@components/goods-receipt/receipt-create.js';
 import useAuthStore from '@stores/modules/auth.js';
 import useCashSessionStore from '@stores/modules/cash-session.js';
+import { getPaymentAmountError, validatePayment } from '@utils/supplier-payment-utils.js';
 
 const STORAGE_KEY = 'bloom-receipt-create-v1';
-const STORAGE_VERSION = 2;
+const STORAGE_VERSION = 3;
 const currentAccountId = () => {
     const auth = useAuthStore.getState();
     return auth.authStatus === 'authenticated' ? auth.currentUser?.accountId : null;
@@ -124,10 +125,19 @@ const useGoodsReceiptCreateStore = create(persist((set, get) => ({
             return;
         }
 
+        const request = preparedRequest || receiptRequest(get().draft);
+        const paymentError = request.initialPayment && validatePayment(request.initialPayment);
+        if (paymentError) {
+            set({
+                errors: { 'initialPayment.amount': paymentError }
+            });
+            return;
+        }
+
         const ownerAccountId = currentAccountId();
         const attempt = {
             key: `receipt-${ crypto.randomUUID() }`,
-            request: preparedRequest || receiptRequest(get().draft)
+            request
         };
 
         set({
@@ -229,6 +239,10 @@ const useGoodsReceiptCreateStore = create(persist((set, get) => ({
             }
             if (error.domainCode === API_DOMAIN_ERROR_CODE.SUPPLIER_PAYMENT_CONFLICT) {
                 errors['initialPayment.amount'] = 'Pembayaran awal ditolak. Periksa nominal terhadap total resmi penerimaan.';
+            }
+            const amountError = getPaymentAmountError(error, 'initialPayment.amount');
+            if (amountError) {
+                errors['initialPayment.amount'] = amountError;
             }
             if (error.domainCode === API_DOMAIN_ERROR_CODE.CASH_SESSION_CONFLICT) {
                 errors['initialPayment.paymentMethod'] = 'Pembayaran tunai memerlukan sesi kas terbuka dan waktu pembayaran yang sesuai. Periksa sesi serta jam perangkat.';

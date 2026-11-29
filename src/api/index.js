@@ -4,6 +4,7 @@ import {
     API_DOMAIN_ERROR_CODE,
     getLegacyDomainErrorCode
 } from "@api/error-contract.js";
+import { preserveMoneyTokens } from "@api/money-response.js";
 import { useLoaderStore } from "@stores/index.js";
 
 export const API_ERROR_CATEGORY = Object.freeze({
@@ -47,7 +48,8 @@ const getCategory = (status, validationErrors, hasRequest, isValidationFailure, 
         return API_ERROR_CATEGORY.CONFLICT;
     }
 
-    if (isValidationFailure || validationErrors.length || status === 422) {
+    if (isValidationFailure || validationErrors.length || status === 422
+        || domainCode === API_DOMAIN_ERROR_CODE.SUPPLIER_PAYMENT_AMOUNT_INVALID) {
         return API_ERROR_CATEGORY.VALIDATION;
     }
 
@@ -95,12 +97,25 @@ export const normalizeApiError = error => {
     normalizedError.domainCode = domainCode;
     normalizedError.validationErrors = validationErrors;
 
+    if ([API_DOMAIN_ERROR_CODE.SUPPLIER_PAYMENT_AMOUNT_INVALID,
+        API_DOMAIN_ERROR_CODE.SUPPLIER_PAYMENT_AMOUNT_EXCEEDS_OUTSTANDING].includes(domainCode)
+        && ['amount', 'initialPayment.amount'].includes(responseData.field)) {
+        normalizedError.field = responseData.field;
+        normalizedError.maximumAmount = responseData.maximumAmount;
+    }
+
     return normalizedError;
 };
 
 const axiosInstance = axios.create({
     baseURL: import.meta.env.VITE_BE_API_URL,
     withCredentials: true,
+    transformResponse: [
+        function (body) {
+            return !this.responseType || this.responseType === 'json' ? preserveMoneyTokens(body) : body;
+        },
+        ...(axios.defaults?.transformResponse ?? [])
+    ],
     headers: {
         'Content-Type': 'application/json'
     }

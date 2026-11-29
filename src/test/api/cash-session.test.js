@@ -68,8 +68,64 @@ describe('cash session API', () => {
 
         expect(apiRequest).toHaveBeenCalledWith({
             url: '/api/cash-sessions/17/expected-cash',
-            method: 'GET'
+            method: 'GET',
+            signal: options.signal,
+            transformResponse: expect.any(Function)
         }, options);
+    });
+
+    it('preserves all four exact decimal totals from a numeric expected-cash response', async () => {
+        await cashSessionApi.getExpectedCash(17);
+        const [{ transformResponse }] = apiRequest.mock.calls[0];
+        const response = transformResponse(`{
+            "data": {
+                "openingCash": 99999999999999.9999,
+                "totalCashIn": 23456789012345.6790,
+                "totalCashOut": 0.0000,
+                "expectedClosingCash": 123456789012345.6789,
+                "sessionId": 17
+            }
+        }`);
+
+        expect(response.data).toEqual({
+            openingCash: '99999999999999.9999',
+            totalCashIn: '23456789012345.6790',
+            totalCashOut: '0.0000',
+            expectedClosingCash: '123456789012345.6789',
+            sessionId: 17
+        });
+    });
+
+    it('requests a one-based movement page and preserves numeric movement amounts', async () => {
+        const signal = new AbortController().signal;
+        const params = {
+            page: 2,
+            size: 10
+        };
+        await cashSessionApi.getSessionMovements(19, params, { signal });
+
+        expect(apiRequest).toHaveBeenCalledWith({
+            url: '/api/cash-sessions/19/movements',
+            method: 'GET',
+            params,
+            signal,
+            timeout: 15000,
+            transformResponse: expect.any(Function)
+        });
+
+        const [{ transformResponse }] = apiRequest.mock.calls[0];
+        const response = transformResponse(`{
+            "data": {
+                "content": [{ "id": 7, "amount": 999999999999999.9999, "referenceNo": "SALE-7" }],
+                "totalElements": 21
+            }
+        }`);
+        expect(response.data.content[0]).toEqual({
+            id: 7,
+            amount: '999999999999999.9999',
+            referenceNo: 'SALE-7'
+        });
+        expect(response.data.totalElements).toBe(21);
     });
 
     it('posts only actual closing cash to the verified close endpoint', async () => {
@@ -91,6 +147,7 @@ describe('cash session API', () => {
         expect(apiRequest).toHaveBeenCalledWith({
             url: '/api/cash-sessions/17',
             method: 'GET',
+            transformResponse: expect.any(Function),
             signal: options.signal
         }, undefined);
     });
@@ -105,6 +162,7 @@ describe('cash session API', () => {
         const request = {
             url: '/api/cash-sessions/15',
             method: 'GET',
+            transformResponse: expect.any(Function),
             signal,
             timeout: 15000
         };

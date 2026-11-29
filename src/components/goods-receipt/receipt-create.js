@@ -1,5 +1,11 @@
 import { isValidDateInput } from '@utils/date-utils.js';
-import { normalizeQuantity } from '@utils/quantity-utils.js';
+import {
+    readWholeRupiah,
+    roundRupiahLine,
+    toRupiahRequestAmount,
+    validateMoney
+} from '@utils/money-utils.js';
+import { normalizeQuantity, toScaledQuantity } from '@utils/quantity-utils.js';
 import { paymentRequest, validatePayment } from '@utils/supplier-payment-utils.js';
 
 export const RECEIPT_OFFSETS = {
@@ -49,28 +55,7 @@ export const validateReceiptDecimal = (draft, fractional = true) => {
     return '';
 };
 
-const toScaledDecimal = value => {
-    if (validateReceiptDecimal(value)) return null;
-
-    const [whole, fraction = ''] = normalizeQuantity(value).split('.');
-
-    return (BigInt(whole) * 10000n) + BigInt(fraction.padEnd(4, '0'));
-};
-
-const toScaledCanonicalDecimal = value => {
-    const [whole, fraction = ''] = String(value).trim().split('.');
-
-    return (BigInt(whole) * 10000n) + BigInt(fraction.padEnd(4, '0'));
-};
-
-const fromScaledDecimal = value => {
-    const sign = value < 0n ? '-' : '';
-    const absolute = value < 0n ? -value : value;
-    const whole = absolute / 10000n;
-    const fraction = String(absolute % 10000n).padStart(4, '0').replace(/0+$/, '');
-
-    return `${ sign }${ whole }${ fraction ? `.${ fraction }` : '' }`;
-};
+const validatePurchasePrice = value => validateMoney(value, 'Harga beli', { positive: true });
 
 // Matches Java String.strip(); the backend returns the canonical saved identity.
 export const stripReceiptCode = value => String(value || '').replace(
@@ -94,34 +79,25 @@ export const getReceiptOutstandingInputEstimate = draft => {
     if (total === null || !draft.initialPayment) return total;
     if (validatePayment(draft.initialPayment)) return null;
 
-    return fromScaledDecimal(toScaledCanonicalDecimal(total)
-        - toScaledCanonicalDecimal(draft.initialPayment.amount));
+    const remaining = readWholeRupiah(total) - readWholeRupiah(draft.initialPayment.amount);
+    return remaining < 0n ? null : String(remaining);
 };
 
 // Mirrors backend line rounding only as a non-authoritative input aid.
 export const getReceiptLineInputEstimate = line => {
-    const quantity = toScaledDecimal(line.quantity);
-    const purchasePrice = toScaledDecimal(line.purchasePrice);
-    if (quantity === null || purchasePrice === null) return null;
+    if (validateReceiptDecimal(line.quantity, line.item?.fractionalQuantityAllowed ?? true)
+        || validatePurchasePrice(line.purchasePrice)) return null;
 
-    const productAtEightDecimals = quantity * purchasePrice;
-    const roundedAtFourDecimals = (productAtEightDecimals + 5000n) / 10000n;
-
-    return fromScaledDecimal(roundedAtFourDecimals);
+    return String(roundRupiahLine(toScaledQuantity(line.quantity), readWholeRupiah(line.purchasePrice)));
 };
 
 export const getReceiptInputEstimate = items => {
     if (!items.length) return null;
 
     const lineEstimates = items.map(getReceiptLineInputEstimate);
-    if (lineEstimates.some(value => value === null)) return null;
+    if (lineEstimates.some(value => value === null || value === '0')) return null;
 
-    const total = lineEstimates.reduce(
-        (sum, value) => sum + toScaledCanonicalDecimal(value),
-        0n
-    );
-
-    return fromScaledDecimal(total);
+    return String(lineEstimates.reduce((sum, value) => sum + BigInt(value), 0n));
 };
 
 export const formatReceiptDraftDateTime = draft => {
@@ -141,6 +117,7 @@ export const formatReceiptDraftDateTime = draft => {
 
 export const validateReceipt = draft => {
     const errors = {};
+    const total = getReceiptInputEstimate(draft.items);
     errors.code = validateReceiptCode(draft.code);
     if (draft.initialPayment) {
         errors['initialPayment.amount'] = validatePayment(draft.initialPayment);
@@ -172,18 +149,20 @@ export const validateReceipt = draft => {
             line.quantity,
             line.item.fractionalQuantityAllowed
         );
-        errors[`items[${ index }].purchasePrice`] = validateReceiptDecimal(
-            line.purchasePrice
-        );
+        errors[`items[${ index }].purchasePrice`] = validatePurchasePrice(line.purchasePrice);
         if (!errors[`items[${ index }].quantity`]
                 && !errors[`items[${ index }].purchasePrice`]
                 && getReceiptLineInputEstimate(line) === '0') {
-            errors[`items[${ index }].purchasePrice`] = 'Jumlah × harga harus menghasilkan nilai minimal Rp 0,0001.';
+            errors[`items[${ index }].purchasePrice`] = 'Jumlah × harga harus menghasilkan minimal Rp 1 setelah pembulatan.';
         }
         if (!['STORE', 'WAREHOUSE'].includes(line.stockLocation)) {
             errors[`items[${ index }].stockLocation`] = 'Pilih lokasi tujuan.';
         }
     });
+
+    if (total !== null) {
+        errors.items = validateMoney(total, 'Total penerimaan');
+    }
 
     return Object.fromEntries(
         Object.entries(errors).filter(([, message]) => message)
@@ -206,7 +185,7 @@ export const receiptRequest = (draft, paidAt = new Date().toISOString()) => {
         items: draft.items.map(line => ({
             itemSku: line.item.sku,
             quantity: normalizeQuantity(line.quantity),
-            purchasePrice: normalizeQuantity(line.purchasePrice),
+            purchasePrice: toRupiahRequestAmount(line.purchasePrice),
             stockLocation: line.stockLocation
         }))
     };
@@ -246,10 +225,15 @@ export const isReceiptSubmissionResult = (result, request) => {
 };
 
 export const migrateReceiptDraft = draft => {
+    const items = (draft?.items || []).map(line => ({
+        ...line,
+        purchasePrice: String(line.purchasePrice ?? '').replace(',', '.')
+    }));
     if (!draft || Object.hasOwn(draft, 'receivedDate')) {
         return {
             ...newReceiptDraft(),
-            ...draft
+            ...draft,
+            items
         };
     }
 
@@ -259,6 +243,7 @@ export const migrateReceiptDraft = draft => {
     return {
         ...newReceiptDraft(),
         ...draft,
+        items,
         receivedDate: year && month && day ? `${ day }-${ month }-${ year }` : '',
         receivedTime: legacyTime
     };

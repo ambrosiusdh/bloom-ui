@@ -106,5 +106,6 @@ export {
     incrementQuantityByOne,
     isQuantityAboveAvailability,
     normalizeQuantity,
-    validateQuantity
+    validateQuantity,
+    toScaledQuantity
 };

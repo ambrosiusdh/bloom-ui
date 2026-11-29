@@ -1,6 +1,6 @@
 # Bloom Release 1 Frontend Contract
 
-Last updated: 2026-11-19
+Last updated: 2026-11-29
 
 ## 1. Purpose
 
@@ -42,8 +42,9 @@ Bloom UI is currently a JavaScript React application:
 - FE-06 item-category reliability is implemented: active-category list/create/edit/deactivate flows match the current backend contract and cover explicit async, validation, conflict, pending, success, confirmation, and focus behavior.
 - UXI-04 approved item-category UX is implemented: the paged active list groups name, code, and description; presents separate update actor/time facts with explicit fallbacks; provides 44-pixel named icon actions and labelled narrow records; links create/edit breadcrumbs back to the list; and preserves validated input, conflict recovery, safe cascade-aware deactivation, and deliberate result focus. Category barcode printing resolves up to 100 active items through the backend-supported category filter before sending their SKUs to the existing bulk-barcode PDF endpoint; empty, loading, failed, and over-limit results stay explicit without inventing a category-print contract.
 - UXI-05 approved cash-session current/history/opening UX is implemented: `/cash-sessions` is the single `Sesi kas` destination, composes the separately verified current-session read above the separately requested server-paged history, preserves the backend-confirmed no-session meaning, accepts Indonesian-formatted opening cash while sending only canonical `openingCash`, exposes explicit range/total/page/navigation context, and keeps every history fact available in labelled narrow records without predicting reconciliation.
-- UXI-06 approved cash-session close/reconciliation/detail UX is implemented: expected cash is requested only after closing starts; Indonesian actual-cash input is frozen into a cancel-first review before one locked close; uncertain outcomes require status recovery; final expected cash, actual cash, variance, audit facts, and conflict replacement come from server responses; and a fresh current-session read must verify no open session before the next open action appears. Current, history, and detail use one Jakarta/WIB timestamp pattern, while narrow actions and detail sections preserve an explicit non-wrapping hierarchy.
-- UXI-07 approved cashier discovery/cart UX is implemented: the session-gated workspace uses the approved continuous catalog/transaction split, moves full session management behind a compact header control, keeps category-aware manual/scanner discovery beside one persistent transaction panel, uses compact UOM-aware quantity rows and advisory STORE checks, and offers one-step undo after removing a line. Exact-decimal line/subtotal/discount/estimated-total and live cash-change hints remain non-authoritative; existing sale fields prepare CASH/QRIS tender with practical cash shortcuts, cart cancellation stays confirmed, and narrow desktop stacks into one document flow while keeping stock visible. Scanner wording reports capability without claiming a connected device; FE-19 physical store-laptop verification remains outstanding.
+- UXI-06 approved cash-session close/reconciliation/detail UX is implemented: the close dialog requests its expected-cash preview after closing starts; Indonesian actual-cash input is frozen into a cancel-first review before one locked close; uncertain outcomes require status recovery; final expected cash, actual cash, variance, audit facts, and conflict replacement come from server responses; and a fresh current-session read must verify no open session before the next open action appears. Current, history, and detail use one Jakarta/WIB timestamp pattern, while narrow actions and detail sections preserve an explicit non-wrapping hierarchy.
+- The UXI-06 cash-entry shortcut is implemented. When the physical count matches a usable server preview, `Salin ke kas aktual` copies the exact whole-rupiah amount into the editable actual-cash field. The field starts blank, the operator still reviews and confirms the close, and the server determines the final reconciliation.
+- UXI-07 approved cashier discovery/cart UX is implemented: the session-gated workspace uses the approved continuous catalog/transaction split, moves full session management behind a compact header control, keeps category-aware manual/scanner discovery beside one persistent transaction panel, uses compact UOM-aware quantity rows and advisory STORE checks, and offers one-step undo after removing a line. Whole-rupiah line/subtotal/discount/estimated-total and live cash-change hints remain non-authoritative; existing sale fields prepare CASH/QRIS tender with practical cash shortcuts, cart cancellation stays confirmed, and narrow desktop stacks into one document flow while keeping stock visible. Scanner wording reports capability without claiming a connected device; FE-19 physical store-laptop verification remains outstanding.
 - UXI-08 approved checkout/durable-recovery UX is implemented: `Tinjau pembayaran` replaces only the transaction panel with a compact frozen review; CASH sends tendered cash while QRIS sends the externally confirmed exact settlement; and one account-bound exact request/idempotency key is verified in tab storage before POST. Definitive rejection restores editable intent and focused guidance, while ambiguous outcomes survive navigation/reload and permit only same-key status checks or exact replay without mutating the cart or navigating away.
 - UXI-08 checkout appearance and QRIS-entry follow-up is implemented: preparation, review,
   retained-cart, and recovery surfaces use the shared light/dark semantic tokens. Choosing QRIS
@@ -68,12 +69,16 @@ Bloom UI is currently a JavaScript React application:
   sale-reference-only operation whose failure never changes the recorded sale.
 - UXI-11 approved item-list/detail/location-inventory UX is implemented: the active list uses the
   backend-supported name-or-SKU and category filters, stable server paging, grouped item identity,
-  exact server price precision, explicit UOM/fraction policy, and separate STORE/WAREHOUSE balances.
+  whole-rupiah prices, explicit UOM/fraction policy, and separate STORE/WAREHOUSE balances.
   Detail preserves the server-reported movement locks and exposes item-scoped stock history, barcode,
   and edit access. Compact named 44-pixel actions and labelled narrow records retain every fact without
   page-level horizontal panning or frontend stock aggregation. Bulk barcode selection is opt-in so
   checkboxes appear only after `Pilih untuk cetak`; selected rows may request per-item copies while
   enforcing the backend's 100-label PDF limit and preserving pending, failure, and success feedback.
+- Round 10 single-item barcode download is implemented. `Unduh PDF` in the item barcode dialog
+  reads one label from `GET /api/items/{encodedSku}/barcode`. The preview and explicit `Cetak`
+  action remain available. Bulk uses one SKU entry per requested copy, and the category workflow
+  uses the active item list with one copy per item.
 - UXI-12 approved item-create/edit/deactivation UX is implemented: create groups identity and sales,
   quantity rules, and optional location-specific opening balances while preserving exact decimal edit
   strings for the backend's atomic request. Whole/fractional guidance, first-invalid-field focus,
@@ -182,7 +187,12 @@ Bloom UI is currently a JavaScript React application:
   presents backend financial facts and received lines, then pages the slash-safe query-parameter
   payment-history read model before the separately owned payment mutation. Active/voided history and
   all balances/statuses are rendered from backend responses without browser debt calculation.
-- UXI-21 approved one-receipt supplier-payment/recovery UX is implemented: exact decimal amount,
+- The R9-YH36 payables ordering fix is implemented. Every `/payables` page requests
+  `GET /api/goods-receipts` with `sort=createdAt,id,desc`. The backend paginates by creation time,
+  newest first, with descending receipt ID for ties. The list preserves the response order and
+  labels the displayed `receivedDate` as `Diterima`. Payable detail returns to the same filters,
+  page and page size through the back action and breadcrumb.
+- UXI-21 approved one-receipt supplier-payment/recovery UX is implemented: exact whole-rupiah amount,
   method, optional reference/note, confirmation-time `paidAt`, receipt, supplier, last-known
   outstanding, and method-specific drawer meaning are frozen behind a cancel-first review. The
   corrected query-parameter POST persists one account-owned request and idempotency key before
@@ -194,7 +204,7 @@ Bloom UI is currently a JavaScript React application:
 - UXI-22 approved expense-history/creation UX is implemented: `/expenses` renders the fixed newest-
   first backend page as labelled records with an explicit result range and paging controls, preserves
   active versus voided status and backend-returned void eligibility, and groups every required fact
-  before narrow layouts overflow. Creation validates one exact decimal amount, the backend category
+  before narrow layouts overflow. Creation validates one positive whole-rupiah amount, the backend category
   vocabulary, and the conditional `OTHER` note; binds the request to the one freshly verified open
   cash-session ID; then freezes those facts behind a cancel-first confirmation. Pending, definitive
   rejection, exact account-owned ambiguous recovery, and confirmed-result states remain distinct.
@@ -235,6 +245,20 @@ Bloom UI is currently a JavaScript React application:
 - FE-15 current/open cash session is implemented: the cashier workspace consumes a successful `data: null` response as the verified no-session state, keeps HTTP failures separate, and opens one session with backend-confirmed opening cash, identity, timestamp, status, and conflict refresh behavior.
 - FE-16 cash-session close and reconciliation is implemented: the current-session surface previews server-calculated expected cash, posts only actual counted cash, renders the final server reconciliation, recovers already-closed conflicts, and locks shared drawer actions until session state is verified.
 - FE-17 cash-session history and detail is implemented: back-office users can page and filter the backend session read model, open one session, and review backend-stored reconciliation and audit fields without ledger aggregation or mutation.
+- The FE-17 cash-movement history extension is implemented. Session detail shows server-returned
+  opening cash, cash in, cash out, and expected drawer cash alongside the paged cash-only audit
+  ledger. Reversals appear as separate entries alongside the original history. The QA1123-C5R
+  source-navigation follow-up opens existing sale detail by encoded sale code and returns to the
+  same session, movement page, and page size. Expenses and their reversals open read-only detail
+  by the original expense ID. Available supplier payments and reversals open the encoded receipt
+  detail and focus its payment history. The return action restores the same cash session and
+  movement pagination. Missing identifiers, missing records, and unsupported source types have
+  explicit explanations. The movement API supports page and size, with fixed newest-first order.
+  QA1123-C5N2 reported that an existing supplier-payment movement still showed the unavailable
+  explanation. The running API's OpenAPI schema exposes the enriched movement fields, and
+  isolated route tests confirm the frontend accepts those fields from a serialized response.
+  Live acceptance for the reported movement requires verifying its authenticated response and
+  the browser round trip.
 - FE-18 cashier search and cart is implemented: the focused cashier workspace gates interaction on a verified open session, searches the active backend item read model, handles stale results, and supports duplicate-add, remove, UOM/fraction-aware decimal quantity editing, advisory STORE availability, and deliberate keyboard focus without local totals.
 - FE-19's E81W keyboard-wedge adapter and device-informed automated coverage are implemented, but FE-19 remains in progress until the same physical input, focus, feedback, and rapid-scan checks pass on the store laptop.
 - FE-20 sale checkout is implemented: the cashier submits only STORE cart-line intent, CASH/QRIS input, and one stable `Idempotency-Key`; it blocks duplicate actions, preserves the exact request/key across safe replay, resolves ambiguous outcomes through the backend status lookup, and clears the cart only after a backend-confirmed sale while rendering backend totals/change.
@@ -246,11 +270,23 @@ Bloom UI is currently a JavaScript React application:
 
 Release 1 work must preserve this baseline unless a narrowly scoped PR proves that a dependency change is necessary for its immediate domain. TypeScript migration, TanStack Query adoption, global store replacement, router restructuring, and a global design-system rewrite are not Release 1 prerequisites.
 
-- FE-26 goods-receipt creation is implemented: stable supplier code/item SKU, decimal-string UOM-aware quantities and purchase prices, explicit per-line location and received time/UTC offset, one confirmed idempotent atomic POST, account-owned tab-persisted draft/recovery, and server-confirmed receipt/payment results. An optional custom code and optional CASH/BANK_TRANSFER/QRIS initial payment are included in that same atomic request. Automatic generation and no payment remain defaults. Unknown outcomes use GET submission lookup with the original key and never repost; 404 remains unresolved. Ownerless legacy attempts remain quarantined. Shared `BloomQuantityField` mechanics are used by receipt entry and the FE-18 cashier wrapper; workflow validation and FE-13 direction/zero rules remain local. Source and isolated browser verification are complete; live verification of the updated backend awaits an authorized rollout. See [extension evidence](../plans/receipt-initial-payment-custom-code.md).
+- FE-26 goods-receipt creation is implemented: stable supplier code/item SKU, decimal-string UOM-aware quantities and numeric whole-rupiah purchase prices, explicit per-line location and received time/UTC offset, one confirmed idempotent atomic POST, account-owned tab-persisted draft/recovery, and server-confirmed receipt/payment results. An optional custom code and optional CASH/BANK_TRANSFER/QRIS initial payment are included in that same atomic request. Automatic generation and no payment remain defaults. Unknown outcomes use GET submission lookup with the original key and never repost; 404 remains unresolved. Ownerless legacy attempts remain quarantined. Shared `BloomQuantityField` mechanics are used by receipt entry and the FE-18 cashier wrapper; workflow validation and FE-13 direction/zero rules remain local. Source and isolated browser verification are complete; live verification of the updated backend awaits an authorized rollout. See [extension evidence](../plans/receipt-initial-payment-custom-code.md).
+- QA1119-G4P initial-payment input correction is implemented: shared money entry retains negative signs and malformed drafts instead of filtering them into valid positive amounts. Indonesian negative-amount feedback appears before review, and receipt submission separately validates the prepared payment. Blank, zero, malformed, and excess-precision initial payments remain invalid. Whole-rupiah drafts, locale grouping, payment methods, overpayment handling, and retained unknown-outcome recovery are covered. See [correction and isolated verification](../plans/qa1119-negative-initial-payment.md).
 - FE-27 supplier payable views are implemented: `/payables` pages the backend goods-receipt read model and renders its receipt/payment statuses and financial values directly; supplier detail reads exactly one backend aggregate for that supplier. The workflow links supplier and receipt detail without per-row enrichment or browser-side debt aggregation. It intentionally omits a payment-status filter because the backend does not expose one, and omits calendar date filtering so it does not expand FE-25's unresolved store-timezone boundary.
 - FE-28 single-receipt supplier payment is implemented: receipt detail accepts partial/full CASH, BANK_TRANSFER, or QRIS payments with confirmation, durable same-request/key recovery, duplicate prevention, conflict handling, and focused success. Only CASH requires the verified current session. Recovery is owned by the exact backend `accountId`; username-only or ownerless legacy state remains quarantined. Receipt amounts/status are refreshed from the backend after posting; failed refreshes cannot trigger another payment. See [transaction plan and gate evidence](../plans/fe-28-supplier-payment.md).
-- FE-29 expense history and creation are implemented: `/expenses` renders paged backend audit records across all sessions; `/expenses/new` accepts decimal amount, one of six backend categories, and the supported description field labelled “Alasan / catatan”. New posting requires a verified open session, confirmation, and a fresh session check. The confirmed `expectedCashSessionId`, exact request/key, and immutable backend `accountId` owner are persisted; retries never retarget another session. Legacy username-only, ownerless, or pre-session attempts remain locked for manual reconciliation. No edit/delete/void or drawer calculation is included; see the [contract evidence and history/create review split](../plans/fe-29-expenses.md).
+- FE-29 expense history and creation are implemented: `/expenses` renders paged backend audit records across all sessions; `/expenses/new` accepts a whole-rupiah amount, one of six backend categories, and the supported description field labelled “Alasan / catatan”. New posting requires a verified open session, confirmation, and a fresh session check. The confirmed `expectedCashSessionId`, exact request/key, and immutable backend `accountId` owner are persisted; retries never retarget another session. Legacy username-only, ownerless, or pre-session attempts remain locked for manual reconciliation. No edit/delete/void or drawer calculation is included; see the [contract evidence and history/create review split](../plans/fe-29-expenses.md).
 - FE-30 expense void/reversal is implemented: backend eligibility, reasoned confirmation, durable recovery, audit rendering, and refresh behavior remain intact, while selected records/attempts/results are now bound to the exact authenticated `accountId`. Username-only or ownerless legacy recovery is quarantined and a recreated account with the same username cannot render, replay, acknowledge, or refresh the earlier account's operation.
+- Rounds 6–8 expense follow-up is implemented. After a confirmed void, an open-session detail
+  response with no `expectedClosingCash` uses the original session's ledger reconciliation read.
+  The read accepts PostgreSQL microsecond precision for void timestamps from older POST responses.
+  A successful `Muat detail terbaru` clears the warning. The retry uses only GET requests.
+  Choosing `Catat pengeluaran` from history clears the current account's confirmed create result
+  and opens a fresh form. Pending and unresolved submissions retain their original recovery data.
+- Rounds 6–8 supplier-payment follow-up is implemented. A confirmed result links to `Pilih penerimaan
+  lain`. When another payable is opened, the result is described as recorded and `Bayar penerimaan
+  ini` opens a fresh form. A failed refresh remains retryable on the original receipt. An unresolved
+  payment still requires recovery before paying another receipt. Supplier-payment void stays gated
+  on frontend approval and a confirmed eligibility contract.
 - FE-31 Release 1 operational dashboard is implemented: one backend operational-overview request supplies today's persisted sales, an authoritative seven-day sales series/period total, STORE-only stock attention, the current cash-session summary and active expense count/amount, and supplier payables. The screen distinguishes zero metrics from no open session, derives staleness from backend `freshUntil`, preserves last-successful data on refresh failure, formats exact values in Indonesian, and maps only approved semantic drill-downs to completed routes. No profitability claim, reporting suite, legacy overview data, or cross-endpoint frontend aggregation is included; see the [widget and request plan](../plans/fe-31-dashboard.md).
 
 ### 2.2 Current implemented routes
@@ -379,9 +415,22 @@ If the API lacks a required field or invariant, mark the frontend PR blocked. Do
 
 ### 5.3 Money
 
-- Display money using Indonesian Rupiah conventions.
-- Send and receive monetary values using the backend's decimal representation; do not rely on floating-point totals.
-- Render server-confirmed totals, change, debt, payments, expected cash, actual cash, and variance.
+- **Flyway V24 frontend alignment — implemented.** Catalog, checkout, receiving, supplier payments,
+  expenses, and drawer opening and closing validate whole rupiah up to `999999999999999`. Allow
+  trailing zero decimals and submit new monetary inputs as JSON numbers. Reject negative inputs and
+  nonzero fractions. Purchase prices, supplier payments, and expenses require positive amounts.
+- Display monetary values in Indonesian rupiah with zero decimals and preserve the sign of variances.
+  Keep report amounts beyond JavaScript's safe integer range exact through JSON decoding and formatting.
+  Quantity inputs and stock display continue to support four decimal places.
+- Checkout combines lines by SKU and stock location before rounding each line with `HALF_UP`. It
+  sums the rounded lines, subtracts the discount, and requires a positive estimate. Cash tender must
+  cover the estimate, and QRIS must match it exactly. Receipt previews round each submitted line with
+  `HALF_UP`, flag lines that round to zero, and use the rounded sum for initial-payment guidance.
+- Focus supplier-payment amount errors using the response's `validationCode` and `field`, and show the
+  server's `maximumAmount` for overpayment while retaining the draft. Server responses govern
+  recorded totals, change, debt, payments, expected cash, actual cash, and variance. Ambiguous
+  submissions keep their exact saved request and idempotency key for the existing recovery path.
+- Verification against a running Flyway V24 deployment remains open.
 
 ### 5.4 Dates, times, and language
 
@@ -447,9 +496,22 @@ Movement history must be based on a backend read model and support the context r
 
 - Printing calls the backend-controlled print endpoint; browser printing is not the primary path.
 - Sale posting and printing are separate outcomes: a print failure must not imply that the sale failed.
+- Rounds 6–8 checkout follow-up is implemented. `Lihat struk` displays the server-confirmed CASH or
+  QRIS sale, persisted lines, and amounts. A confirmed result replaces the unresolved attempt in
+  account-bound tab storage. Viewing the receipt, reloading, and choosing `Penjualan baru` never
+  post checkout. Reloading a completed result does not queue another automatic print.
+- Start the QA cashier with `npm run dev -- --mode qa` or build it with `npm run build -- --mode qa`.
+  QA mode posts sales to the configured backend and sends no print request from cashier checkout.
+  Default builds print automatically after confirmation and retain explicit reprint on the cashier
+  result and sale detail. Explicit reprint from sale detail remains a separate action.
 - After a successful sale, show the confirmed sale reference before attempting or reporting print status.
 - Support retry/reprint without recreating the sale.
 - Render useful printer errors and preserve a path back to the completed sale.
+- Round 10 saved-sale receipt preview is implemented. `Lihat struk` uses the existing sale-detail
+  response to show the reference, persisted lines, payment method, and server amounts in a read-only
+  dialog. `Cetak ulang struk` alone requests the print service from that section. A downloadable
+  saved-sale receipt, sales export controls, and stock-adjustment file controls await Release 1
+  scope approval. Stock import also needs a structured row-validation contract before integration.
 
 ### 6.6 Suppliers, goods receipts, and debt
 
@@ -655,13 +717,32 @@ The following gates are tracked here; completed entries document the contract th
 - Stock transfer is available at `POST /api/stock-transfers`; it atomically records source/destination movements, enforces decimal UOM/fraction and availability rules, accepts `Idempotency-Key`, and returns a stable transfer code and line result.
 - Cash-session current/open endpoints are available at `GET /api/cash-sessions/current` and `POST /api/cash-sessions/open`; the agreed current-session contract returns HTTP 200 with `data: null` when no session is open, while the backend enforces global single-open uniqueness with a transaction lock and partial unique index and maps concurrent opening to a conflict.
 - Cash-session close is available at `GET /api/cash-sessions/{sessionId}/expected-cash` and `POST /api/cash-sessions/{sessionId}/close`; close recalculates expected cash under the session transition lock, returns final actual/variance/status, and maps an already-closed race to a conflict. Read-only history is available at `GET /api/cash-sessions` with one-based paging, optional exact `OPEN`/`CLOSED` status filtering, fixed newest-first ordering, and detail at `GET /api/cash-sessions/{sessionId}`.
+- Session detail reads the cash movement ledger from `GET /api/cash-sessions/{sessionId}/movements`
+  with one-based `page` and `size`, fixed `recordedAt DESC, id DESC` order, and no movement filters.
+  `GET /api/cash-sessions/{sessionId}/expected-cash` returns the four session-wide amounts. Opening
+  cash is a session fact and noncash payments are outside the drawer ledger. For rows with
+  `sourceType: SUPPLIER_PAYMENT` and `movementType: SUPPLIER_PAYMENT` or
+  `SUPPLIER_PAYMENT_REVERSAL`, the backend matches integer `sourceId` to the payment in the
+  movement's cash session and uses that payment's persisted receipt relationship. The enriched
+  response includes `sourceStatus` (`AVAILABLE` or `UNAVAILABLE`), `sourceUrl` (API-relative
+  string or null), `paymentId` (integer or null), `paymentReference` (string or null),
+  `receiptId` (integer or null), `receiptCode` (raw string or null), and `originalMovementId`
+  (integer or null, populated for a reversal with a matching original movement). The UI displays
+  the recorded `referenceNo` as the link label. When status is `AVAILABLE` and the receipt code
+  is usable, it encodes the code in the receipt route and focuses the payment history. Receipt
+  detail and payment history use the existing authenticated GETs with that code. An explicit
+  `UNAVAILABLE` status shows the unresolved receipt explanation.
+  Missing source status or an unusable receipt code in an `AVAILABLE` row shows an
+  incomplete-navigation explanation.
+  Older closed sessions may predate the ledger. Their official closing values remain in the
+  persisted reconciliation section.
 - Sale checkout is available at `POST /api/sales` with decimal STORE lines, `CASH`/`QRIS`, and required `Idempotency-Key`; the backend enforces an open session, owns prices/totals/change, replays an identical request, and conflicts on a changed same-key payload. `GET /api/sales/checkout-status` uses the same key and returns `COMPLETED` with the sale or `UNKNOWN` without mutating sale state.
 - Store-laptop verification of the observed E81W scanner's physical input, focus, feedback, and rapid-scan behavior remains unresolved.
 - Printer endpoint success/error semantics in the target environment.
-- Goods-receipt creation is available at `POST /api/goods-receipts` with required `Idempotency-Key`, stable `supplierCode`, `receivedDate` Instant, decimal item/price/location lines, optional `code`, and optional `initialPayment`. The service computes totals and posts receipt, movements, and initial payment atomically. The response expands the saved initial payment with stable `paymentReference`; subsequent detail uses payment history. CASH requires an open session and valid payment time; noncash does not affect the drawer. Custom codes preserve case, strip Java outer whitespace, reject internal whitespace/control characters, and stay reserved after cancellation. History and payables support `exactCode`; encoded query values and frontend route segments preserve `/+%?#`. Unknown outcomes use only `GET /api/goods-receipts/submission` with the original key; a 404 does not prove rollback and cannot unlock or repost the attempt. The form requires an explicitly selected UTC offset rather than assuming a fixed store timezone. These extension endpoints/fields must be deployed before frontend rollout; current-runtime integration remains unverified under the instruction to preserve running services and database.
+- Goods-receipt creation is available at `POST /api/goods-receipts` with required `Idempotency-Key`, stable `supplierCode`, `receivedDate` Instant, decimal item quantities, whole-rupiah purchase prices, and stock locations, optional `code`, and optional `initialPayment`. The service computes totals and posts receipt, movements, and initial payment atomically. The response expands the saved initial payment with stable `paymentReference`; subsequent detail uses payment history. CASH requires an open session and valid payment time; noncash does not affect the drawer. Custom codes preserve case, strip Java outer whitespace, reject internal whitespace/control characters, and stay reserved after cancellation. History and payables support `exactCode`; encoded query values and frontend route segments preserve `/+%?#`. Unknown outcomes use only `GET /api/goods-receipts/submission` with the original key; a 404 does not prove rollback and cannot unlock or repost the attempt. The form requires an explicitly selected UTC offset rather than assuming a fixed store timezone. These extension endpoints/fields must be deployed before frontend rollout; current-runtime integration remains unverified under the instruction to preserve running services and database.
 - Goods-receipt read fields and date semantics are implemented. `receivedDateFrom` and `receivedDateTo` are calendar dates; the backend uses the canonical system-wide `bloom.store-zone-id` IANA zone (default `Asia/Jakarta`) and queries `[from at start-of-day, day-after-to at start-of-day)`. The browser sends dates unchanged and performs no device-timezone conversion.
 - Single-receipt payment is available at `POST /api/goods-receipts/payments?code={receiptCode}` with required `Idempotency-Key`. It serializes identical replay, rejects changed payloads/overpayment, and links only CASH to the globally open session. Its response is the payment record; the existing receipt detail GET supplies updated paid/outstanding/status. CASH paidAt cannot predate session opening. Recovery ownership uses the authenticated `accountId`; CASH recovery also retains and revalidates its original session ID in browser recovery metadata so a later open session cannot retarget the request. Legacy username-only, ownerless, or CASH attempts without an original session identity remain quarantined. Reversal UI remains outside FE-28.
-- Expense list/create contracts are verified: authenticated `GET /api/expenses` reads all sessions with one-based paging and fixed newest-first ordering, without filters; `POST /api/expenses` requires positive `expectedCashSessionId`, positive decimal `amount`, fixed `category`, optional `description` (required for OTHER), and `Idempotency-Key`. The service atomically records the expense and movement against that specified open session, replays identical requests before session eligibility checks, and conflicts on changed same-key content or session. FE-29 uses exact-request/key POST recovery with its original session ID and authenticated `accountId`. Old uncertain recovery without either identity or confirmed session ID remains quarantined. Detail/void UI remains outside FE-29.
+- Expense list/create contracts are verified: authenticated `GET /api/expenses` reads all sessions with one-based paging and fixed newest-first ordering, without filters; `POST /api/expenses` requires positive `expectedCashSessionId`, positive whole-rupiah `amount`, fixed `category`, optional `description` (required for OTHER), and `Idempotency-Key`. The service atomically records the expense and movement against that specified open session, replays identical requests before session eligibility checks, and conflicts on changed same-key content or session. FE-29 uses exact-request/key POST recovery with its original session ID and authenticated `accountId`. Old uncertain recovery without either identity or confirmed session ID remains quarantined. Detail/void UI remains outside FE-29.
 - FE-30 expense void/reversal is implemented. Expense responses expose `canVoid` and `voidBlockReason` (`ALREADY_VOIDED` / `CASH_SESSION_CLOSED`); history displays those decisions, and a fresh detail read precedes an accessible reasoned confirmation. One expense/reason is retained for duplicate-safe recovery across navigation/reload and exact `accountId` changes cannot cross the recovery boundary. Stored void audit and original-session cash values come from backend responses; refresh failures retain confirmed results. No deletion, posted-fact editing, local drawer calculation, sale correction, or supplier-payment correction is included. See [FE-30 contract and verification](../plans/fe-30-expense-reversal.md).
 - Future post-close correction workflows remain outside Release 1; the implemented supplier-payment rule rejects voiding CASH payments from closed sessions.
 - The Release 1 operational dashboard read model is implemented and consumed by FE-31.

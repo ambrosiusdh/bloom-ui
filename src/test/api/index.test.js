@@ -32,6 +32,27 @@ const createHttpError = (status, data = {}) => ({
 
 describe('normalizeApiError', () => {
     it.each([
+        [400, 'supplier_payment_amount_invalid', 'initialPayment.amount', undefined],
+        [409, 'supplier_payment_amount_exceeds_outstanding', 'amount', 12500]
+    ])('uses supplier payment validation metadata on HTTP %s', (status, validationCode, field, maximumAmount) => {
+        const error = normalizeApiError(createHttpError(status, {
+            code: status,
+            validationCode,
+            field,
+            maximumAmount,
+            message: 'Server detail'
+        }));
+
+        expect(error).toMatchObject({
+            status,
+            domainCode: validationCode,
+            field,
+            maximumAmount
+        });
+        expect(error.category).toBe(status === 400 ? 'validation' : 'conflict');
+    });
+
+    it.each([
         [409, 'goods_receipt_has_payments'],
         [409, 'goods_receipt_insufficient_stock'],
         [404, 'goods_receipt_not_found'],
@@ -236,6 +257,27 @@ describe('normalizeApiError', () => {
             domainCode: null,
             status: 500
         });
+    });
+});
+
+it('preserves large monetary JSON tokens before Axios parses the response', () => {
+    const [preserveMoney] = axiosMocks.create.mock.calls[0][0].transformResponse;
+    const body = JSON.stringify({
+        data: {
+            totalSalesAmount: 'large',
+            outstandingAmount: 'negative',
+            paidAmount: 12500,
+            stockStore: 0.1234,
+            message: 'Embedded "amount": 9007199254740993'
+        }
+    }).replace('"large"', '9007199254740993').replace('"negative"', '-9007199254740995');
+
+    expect(JSON.parse(preserveMoney.call({}, body)).data).toEqual({
+        totalSalesAmount: '9007199254740993',
+        outstandingAmount: '-9007199254740995',
+        paidAmount: 12500,
+        stockStore: 0.1234,
+        message: 'Embedded "amount": 9007199254740993'
     });
 });
 

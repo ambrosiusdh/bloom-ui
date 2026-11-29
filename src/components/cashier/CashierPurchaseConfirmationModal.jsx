@@ -150,8 +150,8 @@ CashierPurchaseConfirmationModal.propTypes = {
     onConfirm: PropTypes.func.isRequired,
     phase: PropTypes.oneOf(['confirmation', 'submitting', 'checking']).isRequired,
     request: PropTypes.shape({
-        discountAmount: PropTypes.string.isRequired,
-        paidAmount: PropTypes.string.isRequired,
+        discountAmount: PropTypes.number.isRequired,
+        paidAmount: PropTypes.number.isRequired,
         description: PropTypes.string.isRequired,
         paymentType: PropTypes.oneOf(['CASH', 'QRIS']).isRequired
     }).isRequired

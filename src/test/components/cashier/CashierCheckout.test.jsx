@@ -35,7 +35,7 @@ import { SALE_CHECKOUT_RECOVERY_STORAGE_KEY } from '@components/cashier/sale-che
 import SaleDetail from '@pages/sale/SaleDetail.jsx';
 import useAuthStore from '@stores/modules/auth.js';
 import useSaleStore from '@stores/modules/sale.js';
-import { render, screen, waitFor } from '@/test/render.jsx';
+import { render, screen, waitFor, within } from '@/test/render.jsx';
 
 const cartItems = [{
     sku: 'KAIN-00001',
@@ -118,7 +118,26 @@ describe('CashierCheckout', () => {
     });
 
     afterEach(() => {
+        vi.unstubAllEnvs();
         vi.restoreAllMocks();
+    });
+
+    it('keeps negative cash input invalid when typed or pasted', async () => {
+        const user = userEvent.setup();
+        renderCheckout();
+        const input = screen.getByRole('textbox', { name: 'Uang tunai diterima' });
+
+        await user.type(input, '-1');
+        await user.click(screen.getByRole('button', { name: 'Tinjau pembayaran' }));
+        expect(input).toHaveValue('-1');
+        expect(screen.queryByRole('button', { name: 'Konfirmasi jual' })).not.toBeInTheDocument();
+
+        await user.clear(input);
+        await user.paste('-0.0001');
+        await user.click(screen.getByRole('button', { name: 'Tinjau pembayaran' }));
+        expect(input).toHaveValue('-0.0001');
+        expect(screen.queryByRole('button', { name: 'Konfirmasi jual' })).not.toBeInTheDocument();
+        expect(checkoutMocks.createSale).not.toHaveBeenCalled();
     });
 
     it('shows confirmed sale before automatic print status, blocks duplicates, and supports reprint', async () => {
@@ -142,8 +161,8 @@ describe('CashierCheckout', () => {
 
         expect(checkoutMocks.createSale).toHaveBeenCalledTimes(1);
         expect(checkoutMocks.createSale).toHaveBeenCalledWith({
-            discountAmount: '0',
-            paidAmount: '20000',
+            discountAmount: 0,
+            paidAmount: 20000,
             description: '',
             paymentType: 'CASH',
             saleItemList: [{
@@ -178,7 +197,9 @@ describe('CashierCheckout', () => {
             .toHaveTextContent('Dibayar · Tunai (CASH)Rp 20.000');
         expect(screen.getByLabelText('Nilai resmi penjualan dari server'))
             .toHaveTextContent('KembalianRp 1.250');
-        expect(sessionStorage.getItem(SALE_CHECKOUT_RECOVERY_STORAGE_KEY)).toBeNull();
+        const durableResult = JSON.parse(sessionStorage.getItem(SALE_CHECKOUT_RECOVERY_STORAGE_KEY));
+        expect(durableResult.attempt).toBeUndefined();
+        expect(durableResult.completed.sale).toEqual(completedSale);
         expect(onSaleCompleted).toHaveBeenCalledWith(completedSale);
         expect(checkoutMocks.printReceipt).toHaveBeenCalledTimes(1);
         expect(checkoutMocks.printReceipt).toHaveBeenCalledWith(completedSale.code, undefined);
@@ -199,6 +220,88 @@ describe('CashierCheckout', () => {
         expect(checkoutMocks.printReceipt).toHaveBeenNthCalledWith(2, completedSale.code, undefined);
         expect(checkoutMocks.createSale).toHaveBeenCalledTimes(1);
         expect(browserPrint).not.toHaveBeenCalled();
+    });
+
+    it.each(['CASH', 'QRIS'])('shows the %s QA receipt across reload without printing or resubmitting', async method => {
+        vi.stubEnv('MODE', 'qa');
+        const user = userEvent.setup();
+        const fixtureItems = cartItems.map(item => ({
+            ...item,
+            sku: `QA-R68-${ method }`,
+            name: 'Kain QA R68'
+        }));
+        const completedSale = sale({
+            code: `SALE/QA-R68/${ method }`,
+            sessionId: 19,
+            paymentType: method,
+            paidAmount: method === 'CASH' ? '20000' : '18750',
+            changeAmount: method === 'CASH' ? '1250' : '0',
+            saleItems: [{
+                item: {
+                    sku: fixtureItems[0].sku,
+                    name: 'Kain QA R68',
+                    baseUnitOfMeasure: 'METER'
+                },
+                stockLocation: 'STORE',
+                quantity: '1.25',
+                unitPrice: '15000',
+                subtotal: '18750'
+            }]
+        });
+        checkoutMocks.createSale.mockResolvedValue({ data: { data: completedSale } });
+        const firstView = renderCheckout({ itemList: fixtureItems });
+
+        if (method === 'CASH') {
+            await reviewCashPayment(user);
+        } else {
+            await user.click(screen.getByRole('button', { name: 'QRIS' }));
+            await user.click(screen.getByRole('button', { name: 'Tinjau pembayaran' }));
+        }
+        await user.click(screen.getByRole('button', { name: 'Konfirmasi jual' }));
+
+        const openReceipt = await screen.findByRole('button', { name: 'Lihat struk' });
+        await user.click(openReceipt);
+        const receipt = await screen.findByRole('dialog', { name: 'Struk penjualan' });
+        expect(receipt).toHaveTextContent(completedSale.code);
+        expect(receipt).toHaveTextContent('Kain QA R68');
+        expect(receipt).toHaveTextContent('Rp 18.750');
+        expect(receipt).toHaveTextContent(method === 'CASH' ? 'KembalianRp 1.250' : 'KembalianRp 0');
+        expect(receipt).toHaveTextContent(method === 'CASH' ? 'Dibayar · Tunai (CASH)' : 'Dibayar · QRIS');
+        expect(within(receipt).getByRole('button', { name: 'Tutup struk' })).toHaveFocus();
+        await user.keyboard('{Escape}');
+        await waitFor(() => expect(openReceipt).toHaveFocus());
+
+        firstView.unmount();
+        renderCheckout({ itemList: [] });
+        await user.click(await screen.findByRole('button', { name: 'Lihat struk' }));
+        expect(await screen.findByRole('dialog', { name: 'Struk penjualan' })).toHaveTextContent(completedSale.code);
+        await user.click(screen.getByRole('button', { name: 'Tutup struk' }));
+        await user.click(screen.getByRole('button', { name: 'Penjualan baru' }));
+
+        expect(screen.queryByRole('status', { name: 'Status penjualan' })).not.toBeInTheDocument();
+        expect(sessionStorage.getItem(SALE_CHECKOUT_RECOVERY_STORAGE_KEY)).toBeNull();
+        expect(checkoutMocks.createSale).toHaveBeenCalledTimes(1);
+        expect(checkoutMocks.getCheckoutStatus).not.toHaveBeenCalled();
+        expect(checkoutMocks.printReceipt).not.toHaveBeenCalled();
+    });
+
+    it('restores a production sale after reload without printing again until requested', async () => {
+        const user = userEvent.setup();
+        const completedSale = sale({ code: 'SALE/QA-R68/PROD' });
+        checkoutMocks.createSale.mockResolvedValue({ data: { data: completedSale } });
+        const firstView = renderCheckout();
+        await reviewCashPayment(user);
+        await user.click(screen.getByRole('button', { name: 'Konfirmasi jual' }));
+        await waitFor(() => expect(checkoutMocks.printReceipt).toHaveBeenCalledTimes(1));
+        firstView.unmount();
+        useSaleStore.setState({ receiptPrintStateBySale: {} });
+        renderCheckout({ itemList: [] });
+
+        expect(await screen.findByRole('status', { name: 'Status penjualan' })).toHaveTextContent(completedSale.code);
+        expect(checkoutMocks.printReceipt).toHaveBeenCalledTimes(1);
+        await user.click(screen.getByRole('button', { name: 'Cetak ulang struk' }));
+        expect(checkoutMocks.printReceipt).toHaveBeenCalledTimes(2);
+        expect(checkoutMocks.createSale).toHaveBeenCalledTimes(1);
     });
 
     it('prepares discount, conditional reason, CASH tender, and advisory totals before checkout', async () => {
@@ -355,6 +458,32 @@ describe('CashierCheckout', () => {
         expect(checkoutMocks.printReceipt).toHaveBeenCalledWith(completedSale.code, undefined);
     });
 
+    it('blocks underpaid CASH, mismatched QRIS, and a zero total before review', async () => {
+        const user = userEvent.setup();
+        renderCheckout();
+        const review = screen.getByRole('button', { name: 'Tinjau pembayaran' });
+        const tender = screen.getByRole('textbox', { name: 'Uang tunai diterima' });
+
+        await user.type(tender, '18000');
+        await user.click(review);
+        expect(tender).toHaveAccessibleDescription(/kurang dari perkiraan/);
+
+        await user.click(screen.getByRole('button', { name: 'QRIS' }));
+        const qris = screen.getByRole('textbox', { name: 'Nominal QRIS terkonfirmasi' });
+        await user.clear(qris);
+        await user.type(qris, '18751');
+        await user.click(review);
+        expect(qris).toHaveAccessibleDescription(/harus sama/);
+
+        const discount = screen.getByRole('textbox', { name: 'Diskon penjualan' });
+        await user.clear(discount);
+        await user.type(discount, '18750');
+        await user.click(review);
+        expect(discount).toHaveAccessibleDescription(/lebih dari Rp 0/);
+        expect(screen.queryByRole('button', { name: 'Konfirmasi jual' })).not.toBeInTheDocument();
+        expect(checkoutMocks.createSale).not.toHaveBeenCalled();
+    });
+
     it('prefills QRIS from the advisory estimate and submits it for backend validation', async () => {
         const user = userEvent.setup();
         const completedSale = sale({
@@ -382,7 +511,7 @@ describe('CashierCheckout', () => {
         await waitFor(() => expect(checkoutMocks.createSale).toHaveBeenCalledWith(
             expect.objectContaining({
                 paymentType: 'QRIS',
-                paidAmount: '18750'
+                paidAmount: 18750
             }),
             expect.stringMatching(/^sale-/),
             undefined

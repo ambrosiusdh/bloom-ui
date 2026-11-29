@@ -38,7 +38,7 @@ it('renders labelled returned facts, eligibility, range, and session links with 
     }], 2));
     const user = userEvent.setup(); render(<ExpenseHistory />, { route: '/expenses?page=1&size=10' });
     const record = await screen.findByRole('row', { name: 'Pengeluaran #29' });
-    expect(record).toHaveTextContent('Rp 12.000,125');
+    expect(record).toHaveTextContent('Rp 12.000');
     expect(record).toHaveTextContent('#29 · Penarikan pemilik');
     expect(record).toHaveTextContent('Aktif');
     expect(record).toHaveTextContent('Nonoperasional');

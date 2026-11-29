@@ -52,7 +52,7 @@ const draft = () => ({
             id: 'line-1',
             item,
             quantity: '0,5000',
-            purchasePrice: '25000,1250',
+            purchasePrice: '25000.0000',
             stockLocation: 'WAREHOUSE'
         }
     ]
@@ -63,9 +63,9 @@ const receipt = {
     supplierCode: supplier.code,
     supplierName: supplier.name,
     receivedDate: '2026-09-09T02:15:00Z',
-    totalAmount: '17000.25',
+    totalAmount: '17000',
     paidAmount: '1000',
-    outstandingAmount: '16000.25',
+    outstandingAmount: '16000',
     status: 'POSTED',
     paymentStatus: 'PARTIALLY_PAID',
     items: [
@@ -73,8 +73,8 @@ const receipt = {
             item,
             quantity: '0.5',
             baseUnitOfMeasure: 'METER',
-            purchasePrice: '25000.125',
-            lineTotal: '17000.25',
+            purchasePrice: 25000,
+            lineTotal: '17000',
             stockLocation: 'WAREHOUSE'
         }
     ]
@@ -141,7 +141,7 @@ describe('FE-26 input and exact request boundary', () => {
         input.items.push({
             ...input.items[0],
             id: 'line-2',
-            purchasePrice: '10.01',
+            purchasePrice: '10.00',
             stockLocation: 'STORE'
         });
         expect(validateReceipt(input)).toEqual({});
@@ -153,13 +153,13 @@ describe('FE-26 input and exact request boundary', () => {
                 {
                     itemSku: 'KAIN-1',
                     quantity: '0.5',
-                    purchasePrice: '25000.125',
+                    purchasePrice: 25000,
                     stockLocation: 'WAREHOUSE'
                 },
                 {
                     itemSku: 'KAIN-1',
                     quantity: '0.5',
-                    purchasePrice: '10.01',
+                    purchasePrice: 10,
                     stockLocation: 'STORE'
                 }
             ]
@@ -189,18 +189,25 @@ describe('FE-26 input and exact request boundary', () => {
                 ...input.items[0],
                 id: 'line-2',
                 quantity: '0,75',
-                purchasePrice: '25000,125'
+                purchasePrice: '25000'
             },
             {
                 ...input.items[0],
                 id: 'line-3',
                 quantity: '0,25',
-                purchasePrice: '26000,5'
+                purchasePrice: '26000'
             }
         ];
 
-        expect(getReceiptLineInputEstimate(input.items[1])).toBe('18750.0938');
-        expect(getReceiptInputEstimate(input.items)).toBe('28250.2188');
+        expect(getReceiptLineInputEstimate(input.items[1])).toBe('18750');
+        expect(getReceiptInputEstimate(input.items)).toBe('28250');
+        const halfRupiahLine = {
+            ...input.items[0],
+            quantity: '0,5000',
+            purchasePrice: '10005.00'
+        };
+        expect(getReceiptLineInputEstimate(halfRupiahLine)).toBe('5003');
+        expect(getReceiptInputEstimate([halfRupiahLine, halfRupiahLine])).toBe('10006');
         expect(formatReceiptDraftDateTime(input)).toBe('9 Sep 2026, 09.15 WIB (UTC+07)');
         expect(getReceiptInputEstimate([
             {
@@ -211,9 +218,9 @@ describe('FE-26 input and exact request boundary', () => {
 
         const microscopic = draft();
         microscopic.items[0].quantity = '0,0001';
-        microscopic.items[0].purchasePrice = '0,0001';
+        microscopic.items[0].purchasePrice = '1';
         expect(validateReceipt(microscopic)).toMatchObject({
-            'items[0].purchasePrice': expect.stringMatching(/Rp 0,0001/)
+            'items[0].purchasePrice': expect.stringMatching(/Rp 1 setelah pembulatan/)
         });
     });
 
@@ -272,9 +279,9 @@ describe('FE-26 atomic posting and recovery', () => {
         expect(screen.getByRole('status')).toHaveFocus();
         expect(screen.getByLabelText('Status penerimaan: Dibukukan')).toBeInTheDocument();
         expect(screen.getByLabelText('Status pembayaran: Dibayar sebagian')).toBeInTheDocument();
-        expect(screen.getAllByText('Rp 17.000,25').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Rp 17.000').length).toBeGreaterThan(0);
         expect(screen.getByText('Rp 1.000')).toBeInTheDocument();
-        expect(screen.getByText('Rp 16.000,25')).toBeInTheDocument();
+        expect(screen.getByText('Rp 16.000')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Catat penerimaan' })).not.toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Buka detail penerimaan' }))
             .toHaveAttribute('href', '/goods-receipts/GR%2FIX-2026%2F0026');
@@ -311,7 +318,7 @@ describe('FE-26 atomic posting and recovery', () => {
         await user.click(screen.getByRole('button', { name: 'Catat penerimaan' }));
         const price = screen.getByRole('textbox', { name: /Harga beli baris 1/ });
         await waitFor(() => expect(price).toHaveFocus());
-        expect(price).toHaveValue('25000,1250');
+        expect(price).toHaveValue('25.000,0000');
         expect(price).toHaveAttribute('aria-invalid', 'true');
         expect(screen.getByRole('textbox', { name: 'Jumlah baris 1' })).toHaveValue('0,5000');
     });
@@ -383,7 +390,7 @@ describe('FE-26 selection, line editing and responsive structure', () => {
         expect(screen.getByRole('textbox', { name: 'Waktu 24 jam' }))
             .toHaveValue('09:15');
         expect(screen.getByText('Format HH:mm, contoh 21:35.')).toBeInTheDocument();
-        expect(screen.getByText('Rp 12.500,0625')).toBeInTheDocument();
+        expect(screen.getByText('Rp 12.500')).toBeInTheDocument();
         expect(screen.getByText(/Total resmi hanya berasal dari hasil server/))
             .toBeInTheDocument();
 
@@ -391,7 +398,7 @@ describe('FE-26 selection, line editing and responsive structure', () => {
         expect(dialog).toHaveTextContent('9 Sep 2026, 09.15 WIB (UTC+07)');
         expect(dialog).toHaveTextContent('Gudang (WAREHOUSE)');
         expect(dialog).toHaveTextContent('Perkiraan dari input');
-        expect(dialog).toHaveTextContent('Rp 12.500,0625');
+        expect(dialog).toHaveTextContent('Rp 12.500');
         expect(dialog).toHaveTextContent('Tanpa pembayaran awal.');
     });
 
@@ -413,12 +420,12 @@ describe('FE-26 selection, line editing and responsive structure', () => {
         expect(screen.getByRole('textbox', { name: 'Jumlah baris 1' })).toHaveFocus();
         await user.clear(screen.getByRole('textbox', { name: 'Jumlah baris 1' }));
         await user.type(screen.getByRole('textbox', { name: 'Jumlah baris 1' }), '0,50');
-        await user.type(screen.getByRole('textbox', { name: /Harga beli baris 1/ }), '12,5000');
+        await user.type(screen.getByRole('textbox', { name: /Harga beli baris 1/ }), '12,0000');
         await add();
         expect(screen.getByRole('textbox', { name: 'Jumlah baris 2' })).toHaveFocus();
         expect(screen.getAllByRole('article')).toHaveLength(2);
         expect(screen.getByRole('textbox', { name: 'Jumlah baris 1' })).toHaveValue('0,50');
-        expect(screen.getByRole('textbox', { name: /Harga beli baris 1/ })).toHaveValue('12,5000');
+        expect(screen.getByRole('textbox', { name: /Harga beli baris 1/ })).toHaveValue('12,0000');
         const layout = screen.getByRole('textbox', { name: /Harga beli baris 1/ }).closest('.grid');
         expect(layout).toHaveClass(
             'grid-cols-1',

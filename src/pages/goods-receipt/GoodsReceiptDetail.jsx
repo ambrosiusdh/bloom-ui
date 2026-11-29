@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useParams, Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, Alert, CircularProgress, TextField } from '@mui/material';
 import { ArrowLeft } from 'lucide-react';
 import PropTypes from 'prop-types';
@@ -12,7 +12,10 @@ import SupplierPayment from '@components/goods-receipt/SupplierPayment.jsx';
 import SupplierPaymentHistory from '@components/goods-receipt/SupplierPaymentHistory.jsx';
 import { useAuthStore, useGoodsReceiptStore, useBreadcrumbStore } from '@stores/index.js';
 import useSupplierPaymentStore from '@stores/modules/supplier-payment.js';
-import { isValidGoodsReceiptReference } from '@utils/goods-receipt-utils.js';
+import {
+    GOODS_RECEIPT_PAYMENT_HISTORY_ID,
+    isValidGoodsReceiptReference
+} from '@utils/goods-receipt-utils.js';
 
 const CANCELLATION_REJECTIONS = {
     [API_DOMAIN_ERROR_CODE.GOODS_RECEIPT_HAS_PAYMENTS]:
@@ -41,6 +44,7 @@ const ReceiptDetail = ({ receiptReference }) => {
     const paymentInProgress = useSupplierPaymentStore(state => state.code === receiptReference
         && Boolean(state.pending || state.checkingCashSession || state.attempt));
     const location = useLocation();
+    const navigate = useNavigate();
     const [retryVersion, setRetryVersion] = useState(0);
     const [showCancellation, setShowCancellation] = useState(false);
     const [cancellationReason, setCancellationReason] = useState('');
@@ -57,11 +61,27 @@ const ReceiptDetail = ({ receiptReference }) => {
     const cancellationUnchecked = ['unknown', 'checking'].includes(cancellationStatus);
     const canCancel = isAuthenticated && goodsReceiptDetails?.canCancel === true
         && goodsReceiptDetails.status === 'POSTED' && !cancellationUnchecked;
-    const backTo = typeof location.state?.from === 'string'
-        && (location.state.from.startsWith('/goods-receipts')
-            || location.state.from.startsWith('/payables'))
-        ? location.state.from
-        : '/goods-receipts';
+    const from = typeof location.state?.from === 'string' ? location.state.from : '';
+    const fromCashMovement = /^\/cash-sessions\/[1-9]\d*(?:[?#]|$)/.test(from);
+    const backTo = from.startsWith('/goods-receipts') || from.startsWith('/payables') ? from : '/goods-receipts';
+    const backAction = fromCashMovement ? (
+        <Button
+            onClick={ () => navigate(-1) }
+            startIcon={ <ArrowLeft aria-hidden="true" /> }
+            className="self-start print:hidden"
+        >
+            Kembali ke pergerakan kas
+        </Button>
+    ) : (
+        <Button
+            component={ Link }
+            to={ backTo }
+            startIcon={ <ArrowLeft aria-hidden="true" /> }
+            className="self-start print:hidden"
+        >
+            Kembali ke daftar
+        </Button>
+    );
     const payableContext = backTo.startsWith('/payables');
     const detailTitle = payableContext ? 'Detail utang penerimaan' : 'Detail penerimaan';
     const paymentHistoryRefreshKey = paymentResult?.receiptCode === receiptReference
@@ -170,7 +190,7 @@ const ReceiptDetail = ({ receiptReference }) => {
             <div className="space-y-4 pb-8">
                 <h1 className="text-2xl font-bold">{ detailTitle }</h1>
                 <Alert severity="error">Nomor penerimaan barang tidak valid.</Alert>
-                <Button component={ Link } to={ backTo } startIcon={ <ArrowLeft /> }>Kembali ke daftar</Button>
+                { backAction }
             </div>
         );
     }
@@ -178,8 +198,11 @@ const ReceiptDetail = ({ receiptReference }) => {
     if (detailStatus === 'loading' || detailStatus === 'idle'
         || (detailStatus === 'ready' && !isCurrentReceipt)) {
         return (
-            <div className="py-16 text-center" role="status" aria-live="polite">
-                <CircularProgress size={ 24 } aria-hidden="true" /> <span>Memuat detail penerimaan barang...</span>
+            <div>
+                { fromCashMovement && backAction }
+                <div className="py-16 text-center" role="status" aria-live="polite">
+                    <CircularProgress size={ 24 } aria-hidden="true" /> <span>Memuat detail penerimaan barang...</span>
+                </div>
             </div>
         );
     }
@@ -194,13 +217,7 @@ const ReceiptDetail = ({ receiptReference }) => {
                     <Button color="inherit" onClick={ () => setRetryVersion(value => value + 1) }>Coba lagi</Button>
                     ) }
                 >{ detailError?.message || 'Gagal memuat detail penerimaan barang.' }</Alert>
-                <Button
-                    component={ Link }
-                    to={ backTo }
-                    startIcon={ <ArrowLeft /> }
-                >
-                    Kembali ke daftar
-                </Button>
+                { backAction }
             </div>
         );
     }
@@ -212,14 +229,7 @@ const ReceiptDetail = ({ receiptReference }) => {
                     <h1 className="text-2xl font-bold">{ detailTitle }</h1>
                     <p className="mt-1 break-all text-gray-600">{ receiptReference }</p>
                 </div>
-                <Button
-                    component={ Link }
-                    to={ backTo }
-                    startIcon={ <ArrowLeft /> }
-                    className="self-start print:hidden"
-                >
-                    Kembali ke daftar
-                </Button>
+                { backAction }
             </header>
 
             { cancellationStatus === 'unknown' && (
@@ -338,6 +348,7 @@ const ReceiptDetail = ({ receiptReference }) => {
             <SupplierPaymentHistory
                 receiptCode={ receiptReference }
                 refreshKey={ paymentHistoryRefreshKey }
+                focusOnOpen={ location.hash === `#${ GOODS_RECEIPT_PAYMENT_HISTORY_ID }` }
             />
 
             { !isCancelled && !cancellationUnchecked && (

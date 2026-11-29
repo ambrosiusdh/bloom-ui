@@ -7,11 +7,20 @@ import BloomMoneyField from '@components/_ui/BloomMoneyField.jsx';
 import { formatRupiah } from '@components/cash-session/cash-session-money.js';
 import useCashSessionStore from '@stores/modules/cash-session.js';
 import { formatDate } from '@utils/date-utils.js';
+import { readWholeRupiah } from '@utils/money-utils.js';
 import { SUPPLIER_PAYMENT_METHODS } from '@utils/supplier-payment-utils.js';
 
-export default function ReceiptInitialPayment({ payment, onChange, disabled, errors, fieldRef }) {
+export default function ReceiptInitialPayment({ payment, inputEstimate, onChange, disabled, errors, fieldRef }) {
     const cash = useCashSessionStore();
     const isCash = payment?.paymentMethod === 'CASH';
+    const amount = readWholeRupiah(payment?.amount);
+    const estimatedLimit = readWholeRupiah(inputEstimate);
+    let amountHint = 'Masukkan nominal dalam rupiah utuh.';
+    if (estimatedLimit !== null) {
+        amountHint = amount !== null && amount > estimatedLimit
+            ? `Nominal melebihi perkiraan total ${ formatRupiah(inputEstimate) }.`
+            : `Perkiraan batas pembayaran awal ${ formatRupiah(inputEstimate) }.`;
+    }
 
     useEffect(() => {
         if (isCash && !disabled) {
@@ -64,7 +73,7 @@ export default function ReceiptInitialPayment({ payment, onChange, disabled, err
                         disabled={ disabled }
                         inputRef={ fieldRef('amount') }
                         error={ Boolean(errors['initialPayment.amount']) }
-                        helperText={ errors['initialPayment.amount'] || 'Maksimal 4 desimal. Server memeriksa nominal terhadap total resmi.' }
+                        helperText={ errors['initialPayment.amount'] || amountHint }
                         onValueChange={ value => edit('amount', value) }
                     />
                     <TextField
@@ -125,6 +134,7 @@ export default function ReceiptInitialPayment({ payment, onChange, disabled, err
 
 ReceiptInitialPayment.propTypes = {
     payment: PropTypes.object,
+    inputEstimate: PropTypes.string,
     onChange: PropTypes.func.isRequired,
     disabled: PropTypes.bool,
     errors: PropTypes.object.isRequired,

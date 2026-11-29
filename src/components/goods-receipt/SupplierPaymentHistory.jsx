@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
     Alert,
     Button,
@@ -18,6 +18,7 @@ import PropTypes from 'prop-types';
 import supplierPaymentApi from '@api/supplier-payment.js';
 import { formatRupiah } from '@components/cash-session/cash-session-money.js';
 import { formatDate } from '@utils/date-utils.js';
+import { GOODS_RECEIPT_PAYMENT_HISTORY_ID } from '@utils/goods-receipt-utils.js';
 import { SUPPLIER_PAYMENT_METHODS } from '@utils/supplier-payment-utils.js';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
@@ -79,7 +80,7 @@ PaymentMethod.propTypes = {
     payment: PropTypes.object.isRequired
 };
 
-export default function SupplierPaymentHistory({ receiptCode, refreshKey }) {
+export default function SupplierPaymentHistory({ receiptCode, refreshKey, focusOnOpen = false }) {
     const [payments, setPayments] = useState([]);
     const [paging, setPaging] = useState({});
     const [status, setStatus] = useState('idle');
@@ -87,6 +88,7 @@ export default function SupplierPaymentHistory({ receiptCode, refreshKey }) {
     const [page, setPage] = useState(1);
     const [size, setSize] = useState(10);
     const [retryVersion, setRetryVersion] = useState(0);
+    const historyHeadingRef = useRef(null);
     const totalElements = Number.isFinite(Number(paging.totalElements))
         ? Number(paging.totalElements)
         : payments.length;
@@ -95,6 +97,12 @@ export default function SupplierPaymentHistory({ receiptCode, refreshKey }) {
     const rangeEnd = payments.length
         ? Math.min(rangeStart + payments.length - 1, totalElements)
         : 0;
+
+    useEffect(() => {
+        if (focusOnOpen) {
+            historyHeadingRef.current?.focus();
+        }
+    }, [focusOnOpen]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -142,12 +150,18 @@ export default function SupplierPaymentHistory({ receiptCode, refreshKey }) {
 
     return (
         <section
+            id={ GOODS_RECEIPT_PAYMENT_HISTORY_ID }
             className="min-w-0 overflow-hidden rounded-lg bg-white shadow-lg"
             aria-labelledby="supplier-payment-history-heading"
         >
             <div className="flex flex-col gap-3 border-b border-gray-200 p-4 lg:flex-row lg:items-center lg:justify-between">
                 <div>
-                    <h2 id="supplier-payment-history-heading" className="text-xl font-bold">
+                    <h2
+                        id="supplier-payment-history-heading"
+                        ref={ historyHeadingRef }
+                        tabIndex={ focusOnOpen ? -1 : undefined }
+                        className="bloom-route-focus-target text-xl font-bold"
+                    >
                         Riwayat pembayaran
                     </h2>
                     <p className="mt-1 text-sm text-gray-600" aria-live="polite">
@@ -305,5 +319,6 @@ export default function SupplierPaymentHistory({ receiptCode, refreshKey }) {
 
 SupplierPaymentHistory.propTypes = {
     receiptCode: PropTypes.string.isRequired,
-    refreshKey: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
+    refreshKey: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+    focusOnOpen: PropTypes.bool
 };

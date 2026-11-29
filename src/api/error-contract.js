@@ -19,6 +19,8 @@ export const API_DOMAIN_ERROR_CODE = Object.freeze({
     EXPENSE_IDEMPOTENCY_CONFLICT: 'expense_idempotency_conflict',
     STOCK_TRANSFER_IDEMPOTENCY_CONFLICT: 'stock_transfer_idempotency_conflict',
     SUPPLIER_PAYMENT_CONFLICT: 'supplier_payment_conflict',
+    SUPPLIER_PAYMENT_AMOUNT_INVALID: 'supplier_payment_amount_invalid',
+    SUPPLIER_PAYMENT_AMOUNT_EXCEEDS_OUTSTANDING: 'supplier_payment_amount_exceeds_outstanding',
     SUPPLIER_PAYMENT_IDEMPOTENCY_CONFLICT: 'supplier_payment_idempotency_conflict'
 });
 
@@ -45,6 +47,12 @@ const LEGACY_DOMAIN_ERRORS = Object.freeze({
 });
 
 export const getLegacyDomainErrorCode = (status, data) => {
+    if ((status === 400 && data?.validationCode === API_DOMAIN_ERROR_CODE.SUPPLIER_PAYMENT_AMOUNT_INVALID)
+        || (status === 409
+            && data?.validationCode === API_DOMAIN_ERROR_CODE.SUPPLIER_PAYMENT_AMOUNT_EXCEEDS_OUTSTANDING)) {
+        return data.validationCode;
+    }
+
     if ((status === 400 && data?.code === API_DOMAIN_ERROR_CODE.GOODS_RECEIPT_CODE_INVALID)
         || (status === 409 && data?.code === API_DOMAIN_ERROR_CODE.GOODS_RECEIPT_CODE_ALREADY_EXISTS)
         || (status === 404 && data?.code === API_DOMAIN_ERROR_CODE.GOODS_RECEIPT_SUBMISSION_NOT_FOUND)) {

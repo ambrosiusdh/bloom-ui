@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import cashApi from '@api/cash-session.js';
 import receiptApi from '@api/goods-receipt.js';
+import { normalizeApiError } from '@api/index.js';
 import supplierPaymentApi, { SUPPLIER_PAYMENT_TIMEOUT_MS } from '@api/supplier-payment.js';
 import GoodsReceiptInfoCard from '@components/goods-receipt/GoodsReceiptInfoCard.jsx';
 import SupplierPayment from '@components/goods-receipt/SupplierPayment.jsx';
@@ -88,11 +89,95 @@ describe('FE-28 receipt payment', () => {
         supplierPaymentApi.createSupplierPayment.mockImplementation(success);
     });
 
+    it.each(['Transfer bank', 'QRIS', 'Tunai (CASH)'])('retains invalid amounts and blocks %s payment review', async method => {
+        cashApi.getCurrentSession.mockResolvedValue(cashSessionResponse(15));
+        const user = userEvent.setup();
+        render(<Workflow />);
+        if (method !== 'Transfer bank') {
+            await choose(user, method);
+        }
+        const input = screen.getByLabelText('Nominal pembayaran');
+
+        await user.type(input, '-1');
+        await user.click(screen.getByRole('button', { name: 'Tinjau pembayaran' }));
+        expect(input).toHaveValue('-1');
+        expect(screen.getByText('Nominal pembayaran tidak boleh negatif.')).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        await user.clear(input);
+        await user.paste('-0,0001');
+        await user.click(screen.getByRole('button', { name: 'Tinjau pembayaran' }));
+        expect(input).toHaveValue('-0,0001');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(supplierPaymentApi.createSupplierPayment).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [400, 'supplier_payment_amount_invalid', undefined, /rupiah utuh/],
+        [409, 'supplier_payment_amount_exceeds_outstanding', 20, /Rp 20/]
+    ])('associates server rejection %s with the entered amount', async (status, validationCode, maximumAmount, message) => {
+        supplierPaymentApi.createSupplierPayment.mockRejectedValue(normalizeApiError({
+            response: {
+                status,
+                data: {
+                    code: status,
+                    field: 'amount',
+                    validationCode,
+                    maximumAmount
+                }
+            }
+        }));
+        const user = userEvent.setup();
+        render(<Workflow />);
+
+        const input = screen.getByLabelText('Nominal pembayaran');
+        await user.type(input, '25,00');
+        await confirm(user);
+
+        await waitFor(() => expect(input).toHaveFocus());
+        expect(input).toHaveAccessibleDescription(message);
+        expect(input).toHaveValue('25,00');
+        expect(input).toBeEnabled();
+        expect(supplierPaymentApi.createSupplierPayment.mock.calls[0][1].amount).toBe(25);
+    });
+
+    it('shows the original amount and server limit when another payment settles the receipt', async () => {
+        supplierPaymentApi.createSupplierPayment.mockRejectedValue(normalizeApiError({
+            response: {
+                status: 409,
+                data: {
+                    code: 409,
+                    field: 'amount',
+                    validationCode: 'supplier_payment_amount_exceeds_outstanding',
+                    maximumAmount: 0
+                }
+            }
+        }));
+        receiptApi.getGoodsReceiptDetails.mockResolvedValue(response({
+            ...receipt,
+            paidAmount: 100,
+            outstandingAmount: 0,
+            paymentStatus: 'PAID'
+        }));
+        const user = userEvent.setup();
+        render(<Workflow />);
+
+        const input = screen.getByLabelText('Nominal pembayaran');
+        await user.type(input, '25');
+        await confirm(user);
+
+        expect(screen.getByLabelText('Status pembayaran: Lunas')).toBeInTheDocument();
+        expect(input).toHaveValue('25');
+        expect(input).toHaveAttribute('readonly');
+        expect(input).toHaveAccessibleDescription(/Rp 0/);
+        expect(screen.getByRole('button', { name: 'Tinjau pembayaran' })).toBeDisabled();
+    });
+
     it.each(['Transfer bank', 'QRIS', 'Tunai (CASH)'])('confirms a partial %s payment and renders only refreshed server values', async method => {
         cashApi.getCurrentSession.mockResolvedValue(cashSessionResponse(15));
         const user = userEvent.setup(); render(<Workflow />);
         if (method !== 'Transfer bank') await choose(user, method);
-        await user.type(screen.getByLabelText('Nominal pembayaran'), '20,125');
+        await user.type(screen.getByLabelText('Nominal pembayaran'), '20,000');
         await user.type(screen.getByLabelText('Referensi pembayaran (opsional)'), 'REF-28');
         await confirm(user);
         const saved = await screen.findByText(/Pembayaran tercatat/);
@@ -102,7 +187,7 @@ describe('FE-28 receipt payment', () => {
         expect(screen.getByLabelText('Catatan pembayaran dari server')).toHaveTextContent('Pelaku: cashier-a');
         expect(screen.getByLabelText('Nilai penerimaan terbaru dari server')).toHaveTextContent('PARTIALLY_PAID');
         expect(supplierPaymentApi.createSupplierPayment).toHaveBeenCalledWith('GR-28', {
-            amount: '20.125', paymentMethod: ({ 'Transfer bank': 'BANK_TRANSFER', QRIS: 'QRIS', 'Tunai (CASH)': 'CASH' })[method],
+            amount: 20, paymentMethod: ({ 'Transfer bank': 'BANK_TRANSFER', QRIS: 'QRIS', 'Tunai (CASH)': 'CASH' })[method],
             reference: 'REF-28', note: null, paidAt: expect.any(String)
         }, expect.stringMatching(/^payment-/));
         if (method !== 'Tunai (CASH)') expect(cashApi.getCurrentSession).not.toHaveBeenCalled();
@@ -357,6 +442,39 @@ describe('FE-28 receipt payment', () => {
         expect(paymentStore.getState().result).toBeNull();
     });
 
+    it('offers another payable after recording a tagged payment even if the prior balance refresh fails', async () => {
+        const original = {
+            ...receipt,
+            code: 'GR/QA-R68/6802'
+        };
+        const another = {
+            ...receipt,
+            code: 'GR/QA-R68/6803'
+        };
+        receiptStore.setState({ goodsReceiptDetails: original });
+        receiptApi.getGoodsReceiptDetails.mockRejectedValueOnce(new Error('offline'));
+
+        const user = userEvent.setup();
+        render(<Workflow />);
+        await user.type(screen.getByLabelText('Nominal pembayaran'), '25');
+        await confirm(user);
+        expect(screen.getByText('Pembayaran tercatat.')).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'Muat ulang nilai penerimaan' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Pilih penerimaan lain' })).toHaveAttribute('href', '/payables');
+
+        await act(() => receiptStore.setState({ goodsReceiptDetails: another }));
+        expect(screen.getByText('Pembayaran sebelumnya sudah tercatat.')).toBeInTheDocument();
+        expect(screen.queryByText(/Selesaikan pembayaran sebelumnya/)).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Bayar penerimaan ini' }));
+
+        const amount = screen.getByLabelText('Nominal pembayaran');
+        expect(amount).toHaveValue('');
+        expect(amount).toHaveFocus();
+        expect(paymentStore.getState().code).toBe(another.code);
+        expect(supplierPaymentApi.createSupplierPayment).toHaveBeenCalledTimes(1);
+        expect(supplierPaymentApi.createSupplierPayment.mock.calls[0][0]).toBe(original.code);
+    });
+
     it('posts the frozen reviewed intent even if the live draft changes', async () => {
         const user = userEvent.setup(); render(<Workflow />);
         await user.type(screen.getByLabelText('Nominal pembayaran'), '25');
@@ -368,7 +486,12 @@ describe('FE-28 receipt payment', () => {
         expect(within(dialog).getByText('Catatan: Catatan awal')).toBeInTheDocument();
         await user.click(within(dialog).getByRole('button', { name: 'Catat pembayaran' }));
         await screen.findByText(/Pembayaran tercatat/);
-        expect(supplierPaymentApi.createSupplierPayment.mock.calls[0][1]).toMatchObject({ amount: '25', paymentMethod: 'BANK_TRANSFER', reference: null, note: 'Catatan awal' });
+        expect(supplierPaymentApi.createSupplierPayment.mock.calls[0][1]).toMatchObject({
+            amount: 25,
+            paymentMethod: 'BANK_TRANSFER',
+            reference: null,
+            note: 'Catatan awal'
+        });
     });
 
     it('hides and refuses another account recovery without deleting the original attempt', async () => {

@@ -425,7 +425,7 @@ export default function CurrentCashSession({
                             onBlur={ () => setFieldError(validateOpeningCash(openingCash)) }
                             error={ Boolean(fieldError) }
                             helperText={ fieldError
-                                || 'Gunakan format Indonesia, misalnya 500.000 atau 500.000,50.' }
+                                || 'Masukkan rupiah utuh, misalnya 500.000.' }
                             groupSeparator="."
                             decimalSeparator=","
                             currencySymbol="Rp"

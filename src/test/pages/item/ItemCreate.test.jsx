@@ -73,7 +73,7 @@ const fillRequiredFields = async user => {
     });
     await selectCategory(user);
     fireEvent.change(screen.getByLabelText('Harga jual'), {
-        target: { value: '15000,5000' }
+        target: { value: '15000,0000' }
     });
 };
 
@@ -154,7 +154,7 @@ describe('ItemCreate', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('Periksa data barang');
         expect(screen.getByText('Nama barang wajib diisi.')).toBeInTheDocument();
         expect(screen.getByText('Kategori barang wajib dipilih.')).toBeInTheDocument();
-        expect(screen.getByText('Nilai wajib diisi.')).toBeInTheDocument();
+        expect(screen.getByText('Harga jual wajib diisi.')).toBeInTheDocument();
 
         await fillRequiredFields(user);
         fireEvent.change(screen.getByLabelText('Saldo awal Toko (STORE)'), {
@@ -177,7 +177,7 @@ describe('ItemCreate', () => {
         expect(itemApi.createItem).not.toHaveBeenCalled();
     });
 
-    it('submits exact decimal strings atomically and blocks duplicate clicks while pending', async () => {
+    it('submits numeric rupiah and exact quantity strings atomically and blocks duplicate clicks while pending', async () => {
         const user = userEvent.setup();
         const createRequest = deferred();
         itemApi.createItem.mockReturnValue(createRequest.promise);
@@ -201,7 +201,7 @@ describe('ItemCreate', () => {
                 name: 'Kain katun',
                 categoryCode: 'KAIN',
                 description: '',
-                price: '15000.5000',
+                price: 15000,
                 baseUnitOfMeasure: 'METER',
                 fractionalQuantityAllowed: true,
                 stockStore: '1.2500',
@@ -215,6 +215,32 @@ describe('ItemCreate', () => {
             category: 'conflict',
             validationErrors: []
         })));
+    });
+
+    it('rejects fractional and 16-digit prices, then submits the exact 15-digit maximum', async () => {
+        const user = userEvent.setup();
+        const createRequest = deferred();
+        itemApi.createItem.mockReturnValue(createRequest.promise);
+        render(<ItemCreate />, { route: '/items/new' });
+        await fillRequiredFields(user);
+        const price = screen.getByLabelText('Harga jual');
+        const submit = screen.getByRole('button', { name: 'Tambah barang' });
+
+        await user.clear(price);
+        await user.type(price, '12500.01');
+        await user.click(submit);
+        expect(price).toHaveAccessibleDescription(/tanpa pecahan/);
+        await user.clear(price);
+        await user.type(price, '1000000000000000');
+        await user.click(submit);
+        expect(price).toHaveAccessibleDescription(/Nominal maksimal/);
+        expect(itemApi.createItem).not.toHaveBeenCalled();
+
+        await user.clear(price);
+        await user.type(price, '999999999999999.00');
+        await user.click(submit);
+        expect(itemApi.createItem.mock.calls[0][0].data.price).toBe(999999999999999);
+        await act(async () => createRequest.reject(new Error('Selesai')));
     });
 
     it('preserves all input and focuses an accessible generic conflict without blaming SKU', async () => {
@@ -303,7 +329,7 @@ describe('ItemCreate', () => {
         expect(skuInput).toHaveValue(' QA1106-K7-A ');
         expect(screen.getByLabelText('Nama barang')).toHaveValue('Kain katun');
         expect(screen.getByRole('combobox', { name: 'Kategori barang' })).toHaveTextContent('[KAIN] Kain');
-        expect(screen.getByLabelText('Harga jual')).toHaveValue('15000,5000');
+        expect(screen.getByLabelText('Harga jual')).toHaveValue('15000,0000');
         expect(screen.getByLabelText('Deskripsi barang (opsional)')).toHaveValue('Tetap dipertahankan');
         expect(screen.getByRole('combobox', { name: 'Satuan dasar (UOM)' })).toHaveTextContent('Meter');
         expect(screen.getByLabelText('Izinkan jumlah pecahan')).toBeChecked();

@@ -487,18 +487,6 @@ ActiveExpensesSummary.propTypes = {
     currentCashSession: CurrentCashSessionWidget.propTypes.currentCashSession
 };
 
-const formatCompactAmount = value => {
-    const amount = Number(value);
-    if (!Number.isFinite(amount)) {
-        return 'Rp 0';
-    }
-
-    return new Intl.NumberFormat('id-ID', {
-        notation: 'compact',
-        maximumFractionDigits: 1
-    }).format(amount);
-};
-
 const SalesLast7DaysChart = ({ salesLast7Days }) => {
     const [selectedIndex, setSelectedIndex] = useState(() =>
         Math.max(salesLast7Days.days.length - 1, 0));
@@ -608,8 +596,8 @@ const SalesLast7DaysChart = ({ salesLast7Days }) => {
                                         focus-visible:ring-2 focus-visible:ring-operational-600 focus-visible:ring-offset-2
                                         ${ selected ? 'bg-operational-50 text-operational-800' : 'hover:bg-gray-50' }` }
                                 >
-                                    <span className="self-end truncate text-xs font-medium">
-                                        { formatCompactAmount(day.salesAmount) }
+                                    <span className="self-end break-words text-xs font-medium">
+                                        { formatRupiah(day.salesAmount) }
                                     </span>
                                     <span className="flex h-[8.5rem] items-end justify-center border-b border-gray-300">
                                         <span

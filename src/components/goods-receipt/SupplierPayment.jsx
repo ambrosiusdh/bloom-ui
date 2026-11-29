@@ -32,12 +32,12 @@ import useSupplierPaymentStore, {
     canUsePayment,
     isPaymentLocked
 } from '@stores/modules/supplier-payment.js';
+import { formatDate } from '@utils/date-utils.js';
 import {
     paymentRequest,
     SUPPLIER_PAYMENT_METHODS,
     validatePayment
 } from '@utils/supplier-payment-utils.js';
-import { formatDate } from '@utils/date-utils.js';
 
 const messages = {
     checkingSession: 'Memastikan sesi kas yang dipilih masih terbuka sebelum mengirim pembayaran.',
@@ -49,6 +49,7 @@ const messages = {
     sessionConflict: 'Tidak ada pembayaran yang dikonfirmasi server. Sesi kas mungkin sudah ditutup, berubah, atau waktu pembayaran berada di luar sesi. Periksa sesi dan tanggal/jam perangkat, lalu konfirmasi kembali.',
     clockInvalid: 'Tidak ada pembayaran yang dikonfirmasi server. Waktu pembayaran ditolak. Sinkronkan tanggal/jam perangkat, lalu buka konfirmasi kembali.',
     rejected: 'Tidak ada pembayaran yang dikonfirmasi server. Periksa nominal, metode, waktu, referensi, catatan, dan izin Anda sebelum mencoba kembali.',
+    amountRejected: 'Server menolak nominal pembayaran. Periksa nominal lalu tinjau kembali.',
     storageUnavailable: 'Pemulihan pembayaran tidak dapat disimpan di tab ini. Izinkan penyimpanan browser sebelum mengirim pembayaran.'
 };
 
@@ -78,6 +79,7 @@ export default function SupplierPayment({ receipt }) {
     const payable = receipt.status === 'POSTED' && ['UNPAID', 'PARTIALLY_PAID'].includes(receipt.paymentStatus)
         && getMoneySign(receipt.outstandingAmount) > 0;
     const blocked = locked || !current || !accessible;
+    const amountRejected = outcome === 'amountRejected';
     const cashBlocked = (confirmation?.request.paymentMethod || draft.paymentMethod) === 'CASH'
         && (cash.currentStatus !== 'ready' || !cash.drawerActionsEnabled);
     const checkSession = () => cash.getCurrentSession({ timeout: SUPPLIER_PAYMENT_TIMEOUT_MS }).catch(() => {
@@ -99,12 +101,16 @@ export default function SupplierPayment({ receipt }) {
         if (accessible && current && result && refreshStatus === 'idle') state.refresh();
     }, [accessible, current, result, refreshStatus, state.refresh]);
     useEffect(() => {
-        if (!pending && outcome !== 'editing') feedbackRef.current?.focus();
+        if (!pending && amountRejected && state.error && !blocked) {
+            amountRef.current?.focus();
+        } else if (!pending && outcome !== 'editing') {
+            feedbackRef.current?.focus();
+        }
         if (outcome === 'editing' && focusNextRef.current) {
             (amountRef.current || headingRef.current)?.focus();
             focusNextRef.current = false;
         }
-    }, [pending, outcome]);
+    }, [pending, outcome, amountRejected, state.error, blocked]);
 
     if (!authAccountId) return <Typography role="status">Memverifikasi akun sebelum membuka pembayaran...</Typography>;
     if (!accessible && (locked || code || state.ownerAccountId || state.owner)) return (
@@ -114,6 +120,41 @@ export default function SupplierPayment({ receipt }) {
         </Alert>
     );
     if (!accessible || (!current && !locked)) return <Typography role="status">Menyiapkan pembayaran...</Typography>;
+    if (!current && result) return (
+        <Stack spacing={ 1 }>
+            <Alert severity={ result.voided ? 'warning' : 'success' } role="status">
+                { result.voided ? 'Pembayaran yang dipulihkan sudah dibatalkan.' : 'Pembayaran sebelumnya sudah tercatat.' }
+            </Alert>
+            <Stack
+                direction={ {
+                    xs: 'column',
+                    sm: 'row'
+                } }
+                spacing={ 1 }
+                sx={ { alignItems: { sm: 'center' } } }
+            >
+                { payable && (
+                    <Button
+                        variant="contained"
+                        disabled={ pending || refreshStatus === 'loading' }
+                        onClick={ () => {
+                            focusNextRef.current = true;
+                            state.next(receipt.code);
+                        } }
+                    >
+                        Bayar penerimaan ini
+                    </Button>
+                ) }
+                <Button component={ Link } to={ `/goods-receipts/${ encodeURIComponent(code) }` }>
+                    Buka penerimaan { code }
+                </Button>
+            </Stack>
+            { payable && (pending || refreshStatus === 'loading') && (
+                <Typography role="status">Memuat ulang nilai penerimaan sebelumnya...</Typography>
+            ) }
+            { !payable && <Typography>Penerimaan ini tidak memiliki tagihan yang dapat dibayar.</Typography> }
+        </Stack>
+    );
     if (!current) return (
         <Alert severity="info">Selesaikan pembayaran sebelumnya terlebih dahulu.
             <Button component={ Link } to={ `/goods-receipts/${ encodeURIComponent(code) }` }>Buka
@@ -132,6 +173,7 @@ export default function SupplierPayment({ receipt }) {
         setConfirmation({
             code,
             ownerAccountId: state.ownerAccountId,
+            draft,
             request: paymentRequest(draft, new Date().toISOString()),
             expectedCashSessionId: draft.paymentMethod === 'CASH' ? cash.currentSession?.id : null,
             supplierName: receipt.supplierName,
@@ -202,11 +244,30 @@ export default function SupplierPayment({ receipt }) {
                             <Typography variant="body2">Status pembayaran: { receipt.paymentStatus }</Typography>
                         </Stack>
                     ) }
-                    { result && refreshStatus === 'ready' && <Button disabled={ pending }
-                                                                     onClick={ () => {
-                                                                         focusNextRef.current = true;
-                                                                         state.next();
-                                                                     } }>{ payable ? 'Catat pembayaran berikutnya' : 'Selesai' }</Button> }
+                    { result && (
+                        <Stack
+                            direction={ {
+                                xs: 'column',
+                                sm: 'row'
+                            } }
+                            spacing={ 1 }
+                        >
+                            { refreshStatus === 'ready' && (
+                                <Button
+                                    disabled={ pending }
+                                    onClick={ () => {
+                                        focusNextRef.current = true;
+                                        state.next();
+                                    } }
+                                >
+                                    { payable ? 'Catat pembayaran berikutnya' : 'Selesai' }
+                                </Button>
+                            ) }
+                            <Button component={ Link } to="/payables">
+                                Pilih penerimaan lain
+                            </Button>
+                        </Stack>
+                    ) }
                     { attempt && outcome !== 'keyConflict' &&
                         <Button disabled={ pending || checkingCashSession } onClick={ () => state.submit() }>
                             { attempt.request.paymentMethod === 'CASH'
@@ -215,7 +276,7 @@ export default function SupplierPayment({ receipt }) {
                         </Button> }
                     { !attempt && !result && !payable &&
                         <Alert severity="info">Penerimaan ini tidak memiliki tagihan yang dapat dibayar.</Alert> }
-                    { !result && (payable || attempt) && (
+                    { !result && (payable || attempt || amountRejected) && (
                         <Stack component="form" spacing={ 2 } onSubmit={ review } aria-busy={ pending }>
                             <Stack direction={ { xs: 'column', lg: 'row' } } spacing={ 2 }>
                                 <BloomMoneyField label="Nominal pembayaran"
@@ -225,20 +286,21 @@ export default function SupplierPayment({ receipt }) {
                                                  onValueChange={ value => edit('amount', value) }
                                                  inputRef={ amountRef }
                                                  disabled={ blocked }
+                                                 slotProps={ { input: { readOnly: !payable } } }
                                                  error={ !!state.error }
-                                                 helperText={ state.error || 'Bayar sebagian atau seluruh sisa tagihan. Gunakan koma untuk desimal (maksimal 4 angka).' }
+                                                 helperText={ state.error || 'Bayar sebagian atau seluruh sisa tagihan dalam rupiah utuh.' }
                                                  fullWidth/>
                                 <TextField select
                                            label="Metode pembayaran"
                                            value={ draft.paymentMethod }
                                            onChange={ event => edit('paymentMethod', event.target.value) }
-                                           disabled={ blocked }
+                                           disabled={ blocked || !payable }
                                            fullWidth>
                                     { Object.entries(SUPPLIER_PAYMENT_METHODS).map(([value, label]) => <MenuItem key={ value }
                                                                                                 value={ value }>{ label }</MenuItem>) }
                                 </TextField>
                             </Stack>
-                            <Button disabled={ blocked }
+                            <Button disabled={ blocked || !payable }
                                     onClick={ () => edit('amount', String(receipt.outstandingAmount)) }>Isi seluruh sisa
                                 tagihan: { formatRupiah(receipt.outstandingAmount) }</Button>
                             { draft.paymentMethod === 'CASH' ? (
@@ -258,12 +320,12 @@ export default function SupplierPayment({ receipt }) {
                             <TextField label="Referensi pembayaran (opsional)"
                                        value={ draft.reference }
                                        onChange={ event => edit('reference', event.target.value) }
-                                       disabled={ blocked }
+                                       disabled={ blocked || !payable }
                                        slotProps={ { htmlInput: { maxLength: 255 } } }/>
                             <TextField label="Catatan (opsional)"
                                        value={ draft.note }
                                        onChange={ event => edit('note', event.target.value) }
-                                       disabled={ blocked }
+                                       disabled={ blocked || !payable }
                                        slotProps={ { htmlInput: { maxLength: 255 } } }/>
                             <Button type="submit" variant="contained" disabled={ blocked || cashBlocked || !payable }>Tinjau
                                 pembayaran</Button>
