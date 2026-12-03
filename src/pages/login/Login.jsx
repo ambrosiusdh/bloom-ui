@@ -137,6 +137,11 @@ export default function Login() {
         try {
             const response = await doLogin(payload, { useLoader: true });
 
+            if (response === null) {
+                setErrorMessage(SESSION_CHECK_FAILURE_MESSAGE);
+                return;
+            }
+
             if (response?.code !== 200) {
                 setErrorMessage(LOGIN_FAILURE_MESSAGE);
                 return;
@@ -177,6 +182,12 @@ export default function Login() {
             sessionAlertRef.current?.focus();
         }
     }, [errorMessage, isSessionExpired]);
+
+    useEffect(() => {
+        if (hasProtectedReturn && !isSessionExpired) {
+            usernameInputRef.current?.focus();
+        }
+    }, [hasProtectedReturn, isSessionExpired]);
 
     return (
         <main className="login">

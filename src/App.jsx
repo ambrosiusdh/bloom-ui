@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { Navigate, Outlet, useLocation, useMatches } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
+import { flushSync } from "react-dom";
 
 import Header from "@components/app/Header.jsx";
 import Loader from "@components/app/Loader.jsx";
@@ -26,8 +27,31 @@ function App() {
             : 'p-4';
 
     useEffect(() => {
-        getCurrentUser()
-    }, [getCurrentUser])
+        const { clearSession, listenForLogout } = useAuthStore.getState();
+        const stopListening = listenForLogout();
+
+        const onPageHide = event => {
+            if (event.persisted && useAuthStore.getState().authStatus !== 'unauthenticated') {
+                // Keep protected content out of the browser's back/forward cache.
+                flushSync(() => clearSession('checking'));
+            }
+        };
+        const onPageShow = event => {
+            if (event.persisted && useAuthStore.getState().authStatus === 'checking') {
+                getCurrentUser();
+            }
+        };
+
+        window.addEventListener('pagehide', onPageHide);
+        window.addEventListener('pageshow', onPageShow);
+        getCurrentUser();
+
+        return () => {
+            stopListening();
+            window.removeEventListener('pagehide', onPageHide);
+            window.removeEventListener('pageshow', onPageShow);
+        };
+    }, [getCurrentUser]);
 
     useEffect(() => {
         if (location.state?.focusPageHeading !== true) {

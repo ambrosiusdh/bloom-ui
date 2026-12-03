@@ -1,6 +1,6 @@
 # Bloom Release 1 Frontend Contract
 
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 
 ## 1. Purpose
 
@@ -39,6 +39,13 @@ Bloom UI is currently a JavaScript React application:
   navigation or business-domain behavior.
 - FE-04 cashier-focused layout is implemented: `/cashier` uses a focused shell with a clear back-office escape while preserving the route and shared theme.
 - FE-05 back-office navigation accessibility is implemented: current destinations are semantically grouped, route-active, keyboard accessible, and usable as a responsive drawer without adding or changing routes.
+- FE-03 cross-tab logout follow-up (Round 11, R11-E4N7) is implemented. A confirmed server logout
+  broadcasts a credential-free signal on the Bloom origin. Receiving tabs clear their authenticated user,
+  discard pending auth responses, and unmount protected content before redirecting to sign-in. A page
+  restored from the browser back/forward cache verifies its session before rendering protected content.
+  Sign-in retains the requested path, query, and hash. Tab-local drafts and recovery keep their existing
+  account ownership checks. Live two-tab verification used read-only detail for closed cash session #19
+  and covered automatic redirect, Back, reload, and sign-in return.
 - FE-06 item-category reliability is implemented: active-category list/create/edit/deactivate flows match the current backend contract and cover explicit async, validation, conflict, pending, success, confirmation, and focus behavior.
 - UXI-04 approved item-category UX is implemented: the paged active list groups name, code, and description; presents separate update actor/time facts with explicit fallbacks; provides 44-pixel named icon actions and labelled narrow records; links create/edit breadcrumbs back to the list; and preserves validated input, conflict recovery, safe cascade-aware deactivation, and deliberate result focus. Category barcode printing resolves up to 100 active items through the backend-supported category filter before sending their SKUs to the existing bulk-barcode PDF endpoint; empty, loading, failed, and over-limit results stay explicit without inventing a category-print contract.
 - UXI-05 approved cash-session current/history/opening UX is implemented: `/cash-sessions` is the single `Sesi kas` destination, composes the separately verified current-session read above the separately requested server-paged history, preserves the backend-confirmed no-session meaning, accepts Indonesian-formatted opening cash while sending only canonical `openingCash`, exposes explicit range/total/page/navigation context, and keeps every history fact available in labelled narrow records without predicting reconciliation.
