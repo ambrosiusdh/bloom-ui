@@ -21,6 +21,7 @@ vi.mock('@api/cash-session.js', () => ({
         getExpectedCash: vi.fn(),
         closeSession: vi.fn(),
         getSessionHistory: vi.fn(),
+        getSessionMovements: vi.fn(),
         getSessionDetails: vi.fn()
     }
 }));
@@ -113,7 +114,7 @@ describe('CashSessionHistory', () => {
         expect(await screen.findAllByText('Sesi #18')).not.toHaveLength(0);
         expect(screen.getAllByLabelText('Status sesi: Terbuka')).not.toHaveLength(0);
         expect(screen.getAllByLabelText('Status sesi: Ditutup')).not.toHaveLength(0);
-        expect(screen.getAllByText('Rp 250.000,5')).not.toHaveLength(0);
+        expect(screen.getAllByText('Rp 250.001')).not.toHaveLength(0);
         expect(screen.getAllByText('Rp 110.000')).not.toHaveLength(0);
         expect(screen.getAllByText('-Rp 2.000')).not.toHaveLength(0);
         expect(screen.getAllByText('+Rp 2.000')).not.toHaveLength(0);
@@ -154,12 +155,12 @@ describe('CashSessionHistory', () => {
         render(<CashSessionHistory />);
 
         await user.click(await screen.findByRole('button', { name: 'Buka sesi kas' }));
-        await user.type(screen.getByLabelText(/Modal awal/), '250000,50');
+        await user.type(screen.getByLabelText(/Modal awal/), '250000.00');
         await user.click(screen.getByRole('button', { name: 'Buka sesi' }));
 
         expect(await screen.findByText('Sesi kas #18 berhasil dibuka.')).toBeInTheDocument();
         expect(cashSessionApi.openSession).toHaveBeenCalledWith({
-            data: { openingCash: '250000.50' }
+            data: { openingCash: 250000 }
         }, undefined);
         await waitFor(() => expect(cashSessionApi.getSessionHistory).toHaveBeenCalledTimes(2));
         expect(cashSessionApi.getCurrentSession).toHaveBeenCalledTimes(1);
@@ -257,21 +258,32 @@ describe('CashSessionDetail', () => {
 
     it('shows server-confirmed closed reconciliation and audit fields', async () => {
         cashSessionApi.getSessionDetails.mockResolvedValue(detailResponse(closedSession));
+        cashSessionApi.getExpectedCash.mockResolvedValue(detailResponse({
+            sessionId: 17,
+            openingCash: '100000.0000',
+            totalCashIn: '0.0000',
+            totalCashOut: '0.0000',
+            expectedClosingCash: '100000.0000'
+        }));
+        cashSessionApi.getSessionMovements.mockResolvedValue(historyResponse());
         renderDetail('/cash-sessions/17');
 
         expect(await screen.findByRole('heading', { name: 'Detail Sesi Kas #17' })).toBeInTheDocument();
         expect(screen.getByLabelText('Status sesi: Ditutup')).toBeInTheDocument();
-        expect(screen.getByText('Kas diharapkan').nextSibling).toHaveTextContent('Rp 110.000');
-        expect(screen.getByText('Kas aktual').nextSibling).toHaveTextContent('Rp 108.000');
-        const reconciliation = screen.getByRole('heading', {
+        const reconciliation = within(screen.getByRole('region', {
             name: 'Penutupan dan rekonsiliasi'
-        }).closest('section');
-        expect(within(reconciliation).getByText('Selisih resmi')).toBeInTheDocument();
-        expect(within(reconciliation).getByText('Kurang')).toHaveClass(
+        }));
+        expect(reconciliation.getByText('Kas diharapkan').nextSibling).toHaveTextContent('Rp 110.000');
+        expect(reconciliation.getByText('Kas aktual').nextSibling).toHaveTextContent('Rp 108.000');
+        expect(reconciliation.getByText('Selisih resmi')).toBeInTheDocument();
+        expect(reconciliation.getByText('Kurang')).toHaveClass(
             'bg-red-100',
             'text-red-800'
         );
-        expect(within(reconciliation).getByText('-Rp 2.000')).toHaveClass('text-red-700');
+        expect(reconciliation.getByText('-Rp 2.000')).toHaveClass('text-red-700');
+        const summary = within(screen.getByRole('region', { name: 'Ringkasan kas seluruh sesi' }));
+        expect((await summary.findByText('Kas diharapkan')).nextSibling).toHaveTextContent('Rp 100.000');
+        expect(summary.getByText(/Hasil resmi tersimpan di Penutupan dan rekonsiliasi/)).toBeVisible();
         expect(screen.getByText('manager')).toBeInTheDocument();
         expect(screen.getAllByText(/25 Agu 2026, .* WIB/)).not.toHaveLength(0);
         expect(cashSessionApi.getSessionDetails).toHaveBeenCalledTimes(1);

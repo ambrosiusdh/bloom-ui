@@ -11,6 +11,7 @@ import useCashSessionStore from '@stores/modules/cash-session.js';
 import {
     expenseRequest,
     hasExpectedExpenseSession,
+    validCreatedExpenseRecord,
     validateExpense
 } from '@utils/expense-utils.js';
 
@@ -84,8 +85,9 @@ const useExpenseStore = create(persist((set, get) => ({
     },
 
     next: () => {
-        if (canUseExpense(get()) && get().result && !get().pending) {
-            set(createExpenseState(get().ownerAccountId));
+        const state = get();
+        if (canUseExpense(state) && state.result && !state.attempt && !state.pending) {
+            set(createExpenseState(state.ownerAccountId));
         }
     },
 
@@ -123,8 +125,7 @@ const useExpenseStore = create(persist((set, get) => ({
                     }, confirmation.request.expectedCashSessionId)
                 };
             }
-            const { amount, category, description } = attempt.request;
-            const draft = { amount, category, description: description || '' };
+            const draft = replay ? get().draft : confirmation.draft ?? get().draft;
             try {
                 sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
                     version: 0,
@@ -147,9 +148,7 @@ const useExpenseStore = create(persist((set, get) => ({
                 return;
             }
             const result = response?.data;
-            if (!result?.id || result.cashSessionId !== attempt.request.expectedCashSessionId || result.amount == null || !result.category
-                || typeof result.voided !== 'boolean' || typeof result.operationalExpense !== 'boolean'
-                || !result.createdAt || !result.createdBy) {
+            if (!validCreatedExpenseRecord(result, attempt.request)) {
                 throw new Error('Incomplete expense response');
             }
             set({ result, attempt: null, outcome: 'success' });

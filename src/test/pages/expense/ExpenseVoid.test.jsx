@@ -1,17 +1,21 @@
+import { Route, Routes } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import cashApi from '@api/cash-session.js';
 import expenseApi from '@api/expense.js';
+import ExpenseCreate from '@pages/expense/ExpenseCreate.jsx';
 import ExpenseHistory from '@pages/expense/ExpenseHistory.jsx';
 import authStore from '@stores/modules/auth.js';
 import cashStore from '@stores/modules/cash-session.js';
 import store from '@stores/modules/expense-void.js';
+import expenseStore from '@stores/modules/expense.js';
 import { canVoidExpense, validExpenseVoidRecord, validateExpenseVoidReason } from '@utils/expense-utils.js';
 import { act, render, screen, waitFor, within } from '@/test/render.jsx';
 
 vi.mock('@api/expense.js', () => ({
     default: {
+        createExpense: vi.fn(),
         getExpenseList: vi.fn(),
         getExpense: vi.fn(),
         voidExpense: vi.fn()
@@ -20,6 +24,7 @@ vi.mock('@api/expense.js', () => ({
 }));
 vi.mock('@api/cash-session.js', () => ({
     default: {
+        getExpectedCash: vi.fn(),
         getSessionDetails: vi.fn(),
         getCurrentSession: vi.fn()
     }
@@ -74,8 +79,12 @@ const begin = async () => {
 };
 
 const openDialog = async user => {
-    await user.click(await screen.findByRole('button', { name: 'Batalkan pengeluaran #29' }));
-    const field = await screen.findByLabelText(/Alasan pembatalan/);
+    await user.click(await screen.findByRole('button', { name: 'Buka detail pengeluaran #29' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Detail pengeluaran #29' });
+    const start = within(dialog).getByRole('button', { name: 'Batalkan pengeluaran' });
+    await waitFor(() => expect(start).toBeEnabled());
+    await user.click(start);
+    const field = await within(dialog).findByLabelText(/Alasan pembatalan/);
     await waitFor(() => expect(field).toBeEnabled());
     return field;
 };
@@ -85,6 +94,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     sessionStorage.clear();
     store.setState(store.getInitialState());
+    expenseStore.setState(expenseStore.getInitialState());
     cashStore.setState(cashStore.getInitialState());
     authStore.setState({
         authStatus: 'authenticated',
@@ -126,7 +136,7 @@ it('fails closed for missing/unknown eligibility and validates nonblank bounded 
     expect(validateExpenseVoidReason('x'.repeat(255))).toBe('');
 });
 
-it('renders backend eligibility for history without per-row reads or actions for blocked records', async () => {
+it('renders backend eligibility and keeps audit detail available for every record', async () => {
     expenseApi.getExpenseList.mockResolvedValue(response({
         content: [row, {
             ...closed,
@@ -141,7 +151,8 @@ it('renders backend eligibility for history without per-row reads or actions for
     expect(await screen.findByText('Dapat dibatalkan menurut server.')).toBeInTheDocument();
     expect(screen.getByText(/Sesi kas sudah ditutup/)).toBeInTheDocument();
     expect(screen.getByText(/Sudah dibatalkan. Catatan audit/)).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /^Batalkan pengeluaran/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Buka detail pengeluaran/ })).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: /^Batalkan pengeluaran/ })).not.toBeInTheDocument();
     expect(expenseApi.getExpense).not.toHaveBeenCalled();
 });
 
@@ -155,8 +166,11 @@ it('requires a reason, focuses its error, and returns focus to the unchanged tri
     expect(field).toHaveAccessibleDescription('Alasan pembatalan wajib diisi.');
     await user.type(field, 'Batal');
     await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Detail pengeluaran #29');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Batalkan pengeluaran' })).toHaveFocus());
+    await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Batalkan pengeluaran #29' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Buka detail pengeluaran #29' })).toHaveFocus();
     expect(expenseApi.getExpenseList).toHaveBeenCalledTimes(1);
     expect(expenseApi.voidExpense).not.toHaveBeenCalled();
 });
@@ -179,10 +193,10 @@ it('locks pending confirmation, renders original/server audit and drawer values,
     const dialog = within(screen.getByRole('dialog'));
     expect(await dialog.findByRole('status')).toHaveTextContent('Server mengonfirmasi pengeluaran sudah dibatalkan');
     expect(dialog.getByRole('status')).toHaveFocus();
-    expect(dialog.getByRole('article')).toHaveTextContent('Asli');
-    expect(dialog.getByRole('article')).toHaveTextContent('Audit server');
-    expect(dialog.getByRole('article')).toHaveTextContent('manager');
-    expect(dialog.getByText(/Kas yang diharapkan menurut server/)).toHaveTextContent('876,5432');
+    expect(dialog.getByRole('region', { name: 'Pengeluaran asli' })).toHaveTextContent('Asli');
+    expect(dialog.getByRole('region', { name: 'Pembatalan tersimpan' })).toHaveTextContent('Audit server');
+    expect(dialog.getByRole('region', { name: 'Pembatalan tersimpan' })).toHaveTextContent('manager');
+    expect(dialog.getByRole('region', { name: 'Dampak sesi menurut server' })).toHaveTextContent('Rp 877');
     expect(cashApi.getSessionDetails).toHaveBeenCalledWith(15, { timeout: 15000 });
     expect(cashStore.getState().currentSession.id).toBe(99);
     expect(expenseApi.getExpenseList).toHaveBeenCalledTimes(2);
@@ -192,13 +206,34 @@ it.each([closed, voided])('refreshes stale list eligibility before allowing conf
     expenseApi.getExpense.mockResolvedValue(response(record));
     const user = userEvent.setup();
     render(<ExpenseHistory />);
-    await user.click(await screen.findByRole('button', { name: 'Batalkan pengeluaran #29' }));
+    await user.click(await screen.findByRole('button', { name: 'Buka detail pengeluaran #29' }));
     await waitFor(() => expect(store.getState().pending).toBe(false));
-    const submit = screen.queryByRole('button', { name: 'Konfirmasi pembatalan' });
-    if (submit) {
-        expect(submit).toBeDisabled();
-    }
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(record.voided
+        ? 'Hasil pembatalan pengeluaran #29'
+        : 'Detail pengeluaran #29');
+    expect(screen.queryByRole('button', { name: 'Batalkan pengeluaran' })).not.toBeInTheDocument();
     expect(expenseApi.voidExpense).not.toHaveBeenCalled();
+});
+
+it('shows a definitive rejection, retains its reason, and permits an explicit corrected retry', async () => {
+    expenseApi.voidExpense.mockRejectedValueOnce({ status: 422 });
+    const user = userEvent.setup();
+    render(<ExpenseHistory />);
+    const field = await openDialog(user);
+    await user.type(field, 'Salah alasan');
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi pembatalan' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Server menolak permintaan');
+    expect(screen.getByRole('status')).toHaveFocus();
+    expect(field).toHaveValue('Salah alasan');
+    expect(field).toBeEnabled();
+    expect(store.getState().attempt).toBeNull();
+    expect(expenseApi.voidExpense).toHaveBeenCalledTimes(1);
+
+    await user.clear(field);
+    await user.type(field, 'Alasan diperbaiki');
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi pembatalan' }));
+    expect(expenseApi.voidExpense).toHaveBeenCalledTimes(2);
 });
 
 it('preserves the reason and blocks another post after a close conflict', async () => {
@@ -291,6 +326,126 @@ it('retains confirmed results when refresh fails, and retries reads without anot
     await store.getState().submit();
     expect(store.getState().refreshError).toBe(false);
     expect(expenseApi.voidExpense).toHaveBeenCalledTimes(1);
+});
+
+it('posts a tagged expense, clears a failed session read after void, and opens a fresh form from history', async () => {
+    const session = {
+        id: 19,
+        status: 'OPEN',
+        expectedClosingCash: null
+    };
+    let record;
+    cashApi.getCurrentSession.mockResolvedValue(response(session));
+    cashApi.getSessionDetails.mockResolvedValue(response(session));
+    cashApi.getExpectedCash.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(response({
+        sessionId: 19,
+        expectedClosingCash: '95000'
+    }));
+    expenseApi.createExpense.mockImplementation(async request => {
+        record = {
+            ...row,
+            id: 6801,
+            amount: request.amount,
+            category: request.category,
+            description: request.description,
+            cashSessionId: request.expectedCashSessionId
+        };
+        return response(record);
+    });
+    expenseApi.getExpenseList.mockImplementation(async () => response({
+        content: [record],
+        totalPages: 1
+    }));
+    expenseApi.getExpense.mockImplementation(async () => response(record));
+    expenseApi.voidExpense.mockImplementation(async (_id, { reason }) => {
+        record = {
+            ...record,
+            voided: true,
+            canVoid: false,
+            voidBlockReason: 'ALREADY_VOIDED',
+            voidedReason: reason,
+            voidedBy: 'cashier',
+            voidedAt: '2026-11-29T02:59:59.999999729Z'
+        };
+        const posted = record;
+        record = {
+            ...record,
+            voidedAt: '2026-11-29T03:00:00Z'
+        };
+        return response(posted);
+    });
+
+    const user = userEvent.setup();
+    render(
+        <Routes>
+            <Route path="/expenses/new" element={ <ExpenseCreate /> } />
+            <Route path="/expenses" element={ <ExpenseHistory /> } />
+        </Routes>,
+        { route: '/expenses/new' }
+    );
+    await user.type(await screen.findByLabelText(/Nominal pengeluaran/), '25000');
+    await user.type(screen.getByLabelText(/Alasan \/ catatan/), 'QA-R68-EXP-6801');
+    await user.click(screen.getByRole('button', { name: 'Tinjau pengeluaran' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Catat pengeluaran' }));
+    await user.click(await screen.findByRole('link', { name: 'Lihat di riwayat' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Buka detail pengeluaran #6801' }));
+    await user.click(await screen.findByRole('button', { name: 'Batalkan pengeluaran' }));
+    await user.type(screen.getByLabelText(/Alasan pembatalan/), 'QA-R68-VOID-6801');
+    await user.click(screen.getByRole('button', { name: 'Konfirmasi pembatalan' }));
+    const result = within(await screen.findByRole('dialog', { name: 'Hasil pembatalan pengeluaran #6801' }));
+    expect(await result.findByText(/Sebagian data sesi terbaru gagal dimuat/)).toBeInTheDocument();
+
+    await user.click(result.getByRole('button', { name: 'Muat detail terbaru' }));
+    await waitFor(() => expect(result.queryByText(/Sebagian data sesi terbaru gagal dimuat/)).not.toBeInTheDocument());
+    expect(await result.findByText('Rp 95.000')).toBeInTheDocument();
+    expect(store.getState().record.voidedAt).toBe('2026-11-29T03:00:00Z');
+    expect(result.queryByRole('button', { name: /Konfirmasi pembatalan|Pulihkan pembatalan/ })).not.toBeInTheDocument();
+    await user.click(result.getByRole('button', { name: 'Selesai' }));
+    await user.click(await screen.findByRole('link', { name: 'Catat pengeluaran' }));
+
+    expect(await screen.findByLabelText(/Nominal pengeluaran/)).toHaveValue('');
+    expect(screen.queryByRole('region', { name: 'Hasil pengeluaran dari server' })).not.toBeInTheDocument();
+    expect(expenseApi.createExpense).toHaveBeenCalledTimes(1);
+    expect(expenseApi.voidExpense).toHaveBeenCalledTimes(1);
+    expect(cashApi.getExpectedCash).toHaveBeenCalledWith(19, { timeout: 15000 });
+    expect(cashStore.getState().currentSession).toEqual(session);
+}, 15000);
+
+it('keeps a tagged unresolved expense when entering the form from history', async () => {
+    const session = {
+        id: 19,
+        status: 'OPEN'
+    };
+    cashApi.getCurrentSession.mockResolvedValue(response(session));
+    expenseApi.createExpense.mockRejectedValueOnce(new Error('response lost'));
+    expenseStore.getState().select();
+    await cashStore.getState().getCurrentSession();
+    await expenseStore.getState().submit({
+        ownerAccountId: '101',
+        request: {
+            amount: 25000,
+            category: 'STORE_OPERATIONAL',
+            description: 'QA-R68-EXP-RECOVERY',
+            expectedCashSessionId: 19
+        }
+    });
+    const attempt = expenseStore.getState().attempt;
+    expect(attempt?.request.description).toBe('QA-R68-EXP-RECOVERY');
+
+    const user = userEvent.setup();
+    render(
+        <Routes>
+            <Route path="/expenses/new" element={ <ExpenseCreate /> } />
+            <Route path="/expenses" element={ <ExpenseHistory /> } />
+        </Routes>,
+        { route: '/expenses' }
+    );
+    await user.click(screen.getByRole('link', { name: 'Catat pengeluaran' }));
+
+    expect(await screen.findByText(/Hasil pengeluaran belum pasti/)).toBeInTheDocument();
+    expect(expenseStore.getState().attempt).toEqual(attempt);
+    expect(expenseApi.createExpense).toHaveBeenCalledTimes(1);
 });
 
 it('blocks another account from displaying or replaying an unresolved attempt', async () => {
@@ -434,6 +589,15 @@ it('compares equivalent decimals exactly and rejects malformed values or replace
         ...voided,
         voidedReason: 'Replacement audit'
     }, voided)).toBe(false);
+    expect(validExpenseVoidRecord({
+        ...row,
+        canVoid: undefined
+    }, row)).toBe(false);
+    expect(validExpenseVoidRecord({
+        ...row,
+        canVoid: false,
+        voidBlockReason: null
+    }, row)).toBe(false);
 });
 
 it('preserves an unresolved attempt across owner changes and rehydration without freeing other reversal actions', async () => {
@@ -454,7 +618,7 @@ it('preserves an unresolved attempt across owner changes and rehydration without
         }
     });
     render(<ExpenseHistory />);
-    expect(await screen.findByRole('button', { name: 'Batalkan pengeluaran #29' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Buka detail pengeluaran #29' })).toBeDisabled();
     await store.getState().begin({
         ...row,
         id: 40

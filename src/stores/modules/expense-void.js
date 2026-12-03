@@ -68,15 +68,13 @@ const useExpenseVoidStore = create(persist((set, get) => {
     const refresh = async (afterPost = false) => {
         const original = get().record;
         const ownerAccountId = get().ownerAccountId;
-        set({
-            refreshError: false,
-            session: null
-        });
+        const stillCurrent = () => canUseExpenseVoid(get()) && get().ownerAccountId === ownerAccountId
+            && get().record?.id === original.id;
+        let expenseReadFailed = false;
 
         try {
             const { data: response } = await expenseApi.getExpense(original.id);
-            if (!canUseExpenseVoid(get()) || get().ownerAccountId !== ownerAccountId
-                || get().record?.id !== original.id) {
+            if (!stillCurrent()) {
                 return;
             }
             const record = response?.data;
@@ -91,38 +89,71 @@ const useExpenseVoidStore = create(persist((set, get) => {
 
             set({
                 record,
-                outcome: record.voided ? 'confirmed' : get().attempt ? 'uncertain' : 'ready',
+                outcome: record.voided
+                    ? 'confirmed'
+                    : get().attempt
+                        ? 'uncertain'
+                        : get().outcome === 'rejected'
+                            ? 'rejected'
+                            : 'ready',
                 ...(record.voided ? { attempt: null } : {}),
                 historyRevision: get().historyRevision + (historyChanged ? 1 : 0)
             });
         } catch {
+            if (!stillCurrent()) return;
+
+            expenseReadFailed = true;
             set({
-                refreshError: true,
                 outcome: get().outcome === 'confirmed' ? 'confirmed' : get().attempt ? 'uncertain' : 'readError'
             });
         }
 
-        if (!canUseExpenseVoid(get())) {
+        if (!stillCurrent()) return;
+        if (!(afterPost || get().record.voided || get().attempt)) {
+            set({
+                session: null,
+                refreshError: expenseReadFailed
+            });
             return;
         }
-        if (afterPost || get().record.voided || get().attempt) {
-            const results = await Promise.allSettled([
-                cashSessionApi.getSessionDetails(original.cashSessionId, { timeout: EXPENSE_TIMEOUT_MS }),
-                useCashSessionStore.getState().getCurrentSession({ timeout: EXPENSE_TIMEOUT_MS })
-            ]);
-            if (!canUseExpenseVoid(get()) || get().ownerAccountId !== ownerAccountId
-                || get().record?.id !== original.id) {
-                return;
+
+        const sessionId = original.cashSessionId;
+        const requestOptions = { timeout: EXPENSE_TIMEOUT_MS };
+        const readSessionImpact = async () => {
+            const { data: response } = await cashSessionApi.getSessionDetails(sessionId, requestOptions);
+            const session = response?.data;
+            if (session?.id !== sessionId || !['OPEN', 'CLOSED'].includes(session.status)) {
+                throw new Error('Invalid cash session response');
             }
-            const session = results[0].status === 'fulfilled' ? results[0].value.data?.data : null;
-            if (session?.id === original.cashSessionId && session.expectedClosingCash != null && ['OPEN', 'CLOSED'].includes(session.status)) {
-                set({ session });
-            } else {
-                set({ refreshError: true });
+
+            let expectedClosingCash = session.expectedClosingCash;
+            if (session.status === 'OPEN' && expectedClosingCash == null) {
+                if (!stillCurrent()) return;
+
+                const { data: reconciliation } = await cashSessionApi.getExpectedCash(sessionId, requestOptions);
+                if (reconciliation?.data?.sessionId !== sessionId) {
+                    throw new Error('Invalid cash reconciliation response');
+                }
+
+                expectedClosingCash = reconciliation.data.expectedClosingCash;
             }
-            if (results[1].status === 'rejected') {
-                set({ refreshError: true });
-            }
+
+            if (expectedClosingCash == null) throw new Error('Missing expected cash');
+
+            return {
+                ...session,
+                expectedClosingCash
+            };
+        };
+        const [impact, current] = await Promise.allSettled([
+            readSessionImpact(),
+            useCashSessionStore.getState().getCurrentSession(requestOptions)
+        ]);
+        if (stillCurrent()) {
+            set({
+                session: impact.status === 'fulfilled' ? impact.value : null,
+                refreshError: expenseReadFailed || impact.status === 'rejected' || current.status === 'rejected'
+            });
         }
     };
 
@@ -171,8 +202,12 @@ const useExpenseVoidStore = create(persist((set, get) => {
         },
 
         edit: reason => {
-            if (canUseExpenseVoid(get()) && !get().pending && !get().attempt && get().outcome === 'ready') {
-                set({ reason });
+            if (canUseExpenseVoid(get()) && !get().pending && !get().attempt
+                && ['ready', 'rejected'].includes(get().outcome)) {
+                set({
+                    reason,
+                    notice: ''
+                });
             }
         },
 
@@ -188,7 +223,8 @@ const useExpenseVoidStore = create(persist((set, get) => {
         submit: async () => {
             const state = get();
             if (!canUseExpenseVoid(state) || state.pending || state.record?.voided
-                || (!state.attempt && (state.outcome !== 'ready' || !canVoidExpense(state.record)))
+                || (!state.attempt && (!['ready', 'rejected'].includes(state.outcome)
+                    || !canVoidExpense(state.record)))
                 || validateExpenseVoidReason(state.attempt || state.reason)) {
                 return;
             }
@@ -231,6 +267,7 @@ const useExpenseVoidStore = create(persist((set, get) => {
                         record: response.data,
                         attempt: null,
                         outcome: 'confirmed',
+                        notice: '',
                         historyRevision: get().historyRevision + 1
                     });
                 }
@@ -239,7 +276,7 @@ const useExpenseVoidStore = create(persist((set, get) => {
                     || error.domainCode === API_DOMAIN_ERROR_CODE.CASH_SESSION_CONFLICT);
                 set({
                     attempt: rejected ? null : attempt,
-                    outcome: 'uncertain',
+                    outcome: rejected ? 'rejected' : 'uncertain',
                     notice: error.domainCode === API_DOMAIN_ERROR_CODE.CASH_SESSION_CONFLICT ? 'Sesi kas berubah atau sudah ditutup. Periksa hasil terbaru.'
                         : rejected ? 'Permintaan ditolak. Periksa data dan alasan sebelum mencoba lagi.'
                             : 'Hasil permintaan belum pasti atau data berubah. Periksa hasil sebelum memulihkan pembatalan yang sama.'

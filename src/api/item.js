@@ -61,11 +61,32 @@ const getItemAuditLog = async (sku, payload, options) => {
     }, options)
 }
 
+const downloadBarcode = (sku, { signal } = {}) => api({
+    url: ITEM.barcode(sku),
+    method: 'GET',
+    responseType: 'blob',
+    timeout: 15000,
+    signal
+});
+
+const downloadBulkBarcodes = async (skus, options) => {
+    return api({
+        url: ITEM.bulkBarcode,
+        method: 'POST',
+        data: {
+            skus
+        },
+        responseType: 'blob'
+    }, options)
+}
+
 export default {
     getItemList,
     getItemDetails,
     createItem,
     updateItem,
     deactivateItem,
-    getItemAuditLog
+    getItemAuditLog,
+    downloadBarcode,
+    downloadBulkBarcodes
 }

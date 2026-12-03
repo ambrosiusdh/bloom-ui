@@ -62,6 +62,20 @@ describe('back-office navigation', () => {
         vi.clearAllMocks();
     });
 
+    it('links the payable receipt breadcrumb back to the filtered list and page', () => {
+        const from = '/payables?page=2&size=25&key=code&q=GR';
+        render(<Header />, {
+            initialEntries: [{
+                pathname: '/goods-receipts/GR%2FIX-2026%2F0002',
+                state: { from }
+            }]
+        });
+
+        const breadcrumbs = within(screen.getByRole('navigation', { name: 'Lokasi halaman' }));
+        expect(breadcrumbs.getByRole('link', { name: 'Utang Pemasok' })).toHaveAttribute('href', from);
+        expect(breadcrumbs.getByText('Detail utang penerimaan')).toBeInTheDocument();
+    });
+
     it('groups and labels only destinations backed by existing routes', () => {
         render(<Sidebar />, { route: '/dashboard' });
 
@@ -72,6 +86,10 @@ describe('back-office navigation', () => {
         expect(within(navigation).getByRole('heading', { name: 'Pembelian' })).toBeInTheDocument();
         expect(within(navigation).getByRole('heading', { name: 'Penjualan' })).toBeInTheDocument();
         expect(within(navigation).getByRole('heading', { name: 'Kas' })).toBeInTheDocument();
+        expect(document.querySelector('.bloom__sidebar-mark img')).toHaveAttribute(
+            'src',
+            '/bloom-mark.png'
+        );
 
         expect(within(navigation).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
             '/dashboard',
@@ -132,10 +150,17 @@ describe('back-office navigation', () => {
         expect(screen.getByRole('button', { name: 'Tampilan aplikasi: Terang' }))
             .toBeInTheDocument();
         expect(within(breadcrumbs).getByText('Persediaan')).toBeInTheDocument();
-        expect(within(breadcrumbs).getByRole('link', { name: 'Pergerakan stok' }))
-            .toHaveAttribute('href', '/stock-movements');
+        expect(within(breadcrumbs).getByRole('link', { name: 'Riwayat transfer stok' }))
+            .toHaveAttribute('href', '/stock-transfers');
         expect(within(breadcrumbs).getByText('Buat transfer stok')).toBeInTheDocument();
         expect(within(breadcrumbs).queryByText('Cashier')).not.toBeInTheDocument();
+    });
+
+    it.each(['/stock-transfers', '/stock-transfers/ST%2F2026%2F42'])('keeps transfer history and detail under stock navigation: %s', route => {
+        render(<NavigationShell />, { route });
+
+        expect(screen.getByRole('link', { name: 'Pergerakan stok' })).toHaveAttribute('aria-current', 'page');
+        expect(screen.getByRole('navigation', { name: 'Lokasi halaman' })).toHaveTextContent('Riwayat transfer stok');
     });
 
     it('links item-category create and edit breadcrumbs back to the category list', () => {

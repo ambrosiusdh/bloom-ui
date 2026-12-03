@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useMediaQuery } from "@mui/material";
 import {
@@ -6,6 +6,7 @@ import {
     ShoppingCartIcon,
     XIcon
 } from "lucide-react";
+import { enqueueSnackbar } from "notistack";
 import PropTypes from "prop-types";
 
 import { useAppStore, useAuthStore } from "@stores/index.js";
@@ -42,6 +43,7 @@ export default function Sidebar({ navigationToggleRef = null }) {
     const doLogout = useAuthStore(state => state.doLogout);
     const location = useLocation();
     const isNarrowViewport = useMediaQuery('(max-width: 767px)');
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
     const previousIsNarrowViewport = useRef(false);
     const previousIsExpanded = useRef(isExpanded);
     const firstNavigationItemRef = useRef(null);
@@ -102,7 +104,17 @@ export default function Sidebar({ navigationToggleRef = null }) {
     };
 
     const handleLogout = async () => {
-        await doLogout();
+        if (isLoggingOut) return;
+
+        setIsLoggingOut(true);
+
+        try {
+            await doLogout();
+        } catch {
+            enqueueSnackbar('Tidak dapat keluar dari akun. Coba lagi.', { variant: 'error' });
+        } finally {
+            setIsLoggingOut(false);
+        }
     };
 
     const currentUserName = currentUser?.name || currentUser?.username || 'Pengguna Bloom';
@@ -129,7 +141,14 @@ export default function Sidebar({ navigationToggleRef = null }) {
                 onKeyDown={ handleKeyDown }
             >
                 <div className="bloom__sidebar-brand">
-                    <div className="bloom__sidebar-mark" aria-hidden="true">B</div>
+                    <div className="bloom__sidebar-mark" aria-hidden="true">
+                        <img
+                            src="/bloom-mark.png"
+                            alt=""
+                            width="42"
+                            height="42"
+                        />
+                    </div>
                     <div className={ isExpanded ? 'bloom__sidebar-brand-copy' : 'sr-only' }>
                         <span className="bloom__sidebar-brand-name">Bloom</span>
                     </div>
@@ -208,7 +227,9 @@ export default function Sidebar({ navigationToggleRef = null }) {
                         <button
                             type="button"
                             className="bloom__sidebar-logout"
-                            aria-label="Keluar akun"
+                            aria-label={ isLoggingOut ? 'Sedang keluar…' : 'Keluar akun' }
+                            aria-busy={ isLoggingOut }
+                            aria-disabled={ isLoggingOut }
                             title={ isExpanded ? undefined : 'Keluar akun' }
                             onClick={ handleLogout }
                         >

@@ -8,7 +8,7 @@ const authApi = vi.hoisted(() => ({
 
 vi.mock('@api/auth.js', () => ({ default: authApi }));
 
-import useAuthStore from '@stores/modules/auth.js';
+import useAuthStore, { LOGOUT_SIGNAL_KEY } from '@stores/modules/auth.js';
 
 describe('auth store', () => {
     beforeEach(() => {
@@ -78,5 +78,48 @@ describe('auth store', () => {
         authApi.doLogin.mockRejectedValue(failure);
 
         await expect(useAuthStore.getState().doLogin({ data: {} })).rejects.toBe(failure);
+    });
+
+    it('clears the local session and broadcasts a credential-free signal after successful logout', async () => {
+        const channel = new BroadcastChannel(LOGOUT_SIGNAL_KEY);
+        const message = new Promise(resolve => {
+            channel.addEventListener('message', event => resolve(event.data), { once: true });
+        });
+        useAuthStore.setState({
+            currentUser: {
+                accountId: '41',
+                username: 'kasir'
+            },
+            authStatus: 'authenticated'
+        });
+        authApi.doLogout.mockResolvedValue({ data: { code: 200 } });
+
+        try {
+            await useAuthStore.getState().doLogout();
+
+            expect(useAuthStore.getState()).toMatchObject({
+                currentUser: null,
+                authStatus: 'unauthenticated'
+            });
+            await expect(message).resolves.toBe('logout');
+        } finally {
+            channel.close();
+        }
+    });
+
+    it('discards a pending login response superseded by session invalidation', async () => {
+        let resolveLogin;
+        authApi.doLogin.mockReturnValue(new Promise(resolve => {
+            resolveLogin = resolve;
+        }));
+
+        const store = useAuthStore.getState();
+        const login = store.doLogin({ data: {} });
+
+        store.clearSession();
+        resolveLogin({ data: { code: 200 } });
+
+        await expect(login).resolves.toBeNull();
+        expect(useAuthStore.getState().authStatus).toBe('unauthenticated');
     });
 });

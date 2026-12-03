@@ -1,4 +1,5 @@
 export const GOODS_RECEIPT_REFERENCE_MAX_LENGTH = 100;
+export const GOODS_RECEIPT_PAYMENT_HISTORY_ID = 'supplier-payment-history';
 
 export const GOODS_RECEIPT_STATUS_LABELS = {
     POSTED: 'Dibukukan',

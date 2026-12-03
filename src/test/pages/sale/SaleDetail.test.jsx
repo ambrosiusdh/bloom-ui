@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SaleDetail from '@pages/sale/SaleDetail.jsx';
 import useSaleStore from '@stores/modules/sale.js';
-import { act, fireEvent, render, screen, waitFor } from '@/test/render.jsx';
+import { act, fireEvent, render, screen, waitFor, within } from '@/test/render.jsx';
 
 const saleApi = vi.hoisted(() => ({
     createSale: vi.fn(),
@@ -99,8 +99,44 @@ describe('SaleDetail receipt reprint', () => {
             .toBeInTheDocument();
         expect(screen.getByRole('heading', { level: 2, name: 'Barang terjual' }))
             .toBeInTheDocument();
-        expect(screen.getByRole('heading', { level: 2, name: 'Pencetakan ulang' }))
+        expect(screen.getByRole('heading', { level: 2, name: 'Struk penjualan' }))
             .toBeInTheDocument();
+    });
+
+    it.each(['CASH', 'QRIS'])('displays a read-only %s receipt from the saved sale', async paymentType => {
+        saleApi.getSaleDetails.mockResolvedValue({ data: { data: {
+            ...sale,
+            paymentType,
+            saleItems: [{
+                item: {
+                    sku: 'QA-R10-LINE',
+                    name: 'QA R10 line',
+                    baseUnitOfMeasure: 'PIECE'
+                },
+                stockLocation: 'STORE',
+                quantity: '1',
+                unitPrice: '12500',
+                subtotal: '12500'
+            }]
+        } } });
+        const user = userEvent.setup();
+        renderSaleDetail();
+
+        const trigger = await screen.findByRole('button', { name: 'Lihat struk' });
+        await user.click(trigger);
+        const receipt = screen.getByRole('dialog', { name: 'Struk penjualan' });
+        expect(receipt).toHaveTextContent(sale.code);
+        expect(receipt).toHaveTextContent('QA R10 line');
+        expect(receipt).toHaveTextContent('TotalRp 12.500');
+        expect(receipt).toHaveTextContent(paymentType);
+        expect(within(receipt).getAllByRole('button')).toHaveLength(1);
+        expect(within(receipt).queryByRole('textbox')).not.toBeInTheDocument();
+        await user.keyboard('{Escape}');
+
+        await waitFor(() => expect(trigger).toHaveFocus());
+        expect(saleApi.getSaleDetails).toHaveBeenCalledTimes(1);
+        expect(saleApi.createSale).not.toHaveBeenCalled();
+        expect(saleApi.printReceipt).not.toHaveBeenCalled();
     });
 
     it('prevents duplicate clicks and preserves the sale reference through pending and success', async () => {

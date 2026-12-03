@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useParams, Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, CircularProgress, Typography } from '@mui/material';
-import { Printer, ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Eye, Printer } from 'lucide-react';
 
 import { API_DOMAIN_ERROR_CODE } from '@api/error-contract.js';
 import SaleInfoCard from '@components/sale/SaleInfoCard';
 import SaleItemsTable from '@components/sale/SaleItemsTable';
+import SaleReceiptDialog from '@components/sale/SaleReceiptDialog.jsx';
 import { useSaleStore, useBreadcrumbStore } from '@stores/index.js';
 import {
     EMPTY_RECEIPT_PRINT_STATE,
@@ -23,14 +24,31 @@ const SaleDetail = () => {
     const detailStatus = useSaleStore(state => state.saleDetailStatus);
     const detailError = useSaleStore(state => state.saleDetailError);
     const location = useLocation();
+    const navigate = useNavigate();
 
     const [retryVersion, setRetryVersion] = useState(0);
+    const [previewedReceipt, setPreviewedReceipt] = useState(null);
     const printFeedbackRef = useRef(null);
     const saleReference = code || '';
     const printState = receiptPrintStateBySale[saleReference] || EMPTY_RECEIPT_PRINT_STATE;
     const printMessage = getReceiptPrintMessage(printState);
-    const backTo = typeof location.state?.from === 'string'
-        && location.state.from.startsWith('/sales') ? location.state.from : '/sales';
+    const from = typeof location.state?.from === 'string' ? location.state.from : '';
+    const fromCashMovement = /^\/cash-sessions\/[1-9]\d*(?:[?#]|$)/.test(from);
+    const backTo = from.startsWith('/sales') ? from : '/sales';
+    const backAction = fromCashMovement ? (
+        <Button
+            onClick={ () => navigate(-1) }
+            startIcon={ <ArrowLeft aria-hidden="true" /> }
+            color="inherit"
+            autoFocus
+        >
+            Kembali ke pergerakan kas
+        </Button>
+    ) : (
+        <Button component={ Link } to={ backTo } startIcon={ <ArrowLeft aria-hidden="true" /> } color="inherit">
+            Kembali ke daftar
+        </Button>
+    );
 
     useEffect(() => {
         const controller = new AbortController();
@@ -77,21 +95,31 @@ const SaleDetail = () => {
 
     if (detailStatus === 'loading' || detailStatus === 'idle') {
         return (
-            <div className="py-16 text-center" role="status" aria-live="polite">
-                <CircularProgress size={ 24 } aria-hidden="true" /> <span>Memuat detail penjualan...</span>
+            <div>
+                { fromCashMovement && backAction }
+                <div className="py-16 text-center" role="status" aria-live="polite">
+                    <CircularProgress size={ 24 } aria-hidden="true" /> <span>Memuat detail penjualan...</span>
+                </div>
             </div>
         );
     }
 
     if (detailStatus === 'error') {
+        const sourceUnavailable = fromCashMovement && detailError?.status === 404;
+
         return (
             <div className="space-y-4">
                 <h1 className="text-2xl font-bold">Detail penjualan</h1>
-                <Alert severity="error"
-                    action={ (
-                    <Button color="inherit" onClick={ () => setRetryVersion(value => value + 1) }>Coba lagi</Button>
-                ) }>{ detailError?.message || 'Gagal memuat detail penjualan.' }</Alert>
-                <Button component={ Link } to={ backTo } startIcon={ <ArrowLeft /> }>Kembali ke daftar</Button>
+                <Alert
+                    severity="error"
+                    action={ !sourceUnavailable && (
+                        <Button color="inherit" onClick={ () => setRetryVersion(value => value + 1) }>Coba lagi</Button>
+                    ) }
+                >
+                    { sourceUnavailable ? 'Penjualan yang dirujuk tidak ditemukan.'
+                        : detailError?.message || 'Gagal memuat detail penjualan.' }
+                </Alert>
+                { backAction }
             </div>
         );
     }
@@ -105,15 +133,7 @@ const SaleDetail = () => {
                     </Typography>
                     <p className="mt-1 text-gray-600 break-all">{ saleReference }</p>
                 </div>
-                <Button
-                    component={ Link }
-                    to={ backTo }
-                    startIcon={ <ArrowLeft /> }
-                    variant="text"
-                    color="inherit"
-                >
-                    Kembali ke daftar
-                </Button>
+                { backAction }
             </header>
 
             <SaleInfoCard sale={ saleDetails } />
@@ -128,7 +148,7 @@ const SaleDetail = () => {
                         variant="h5"
                         className="font-bold"
                     >
-                        Pencetakan ulang
+                        Struk penjualan
                     </Typography>
                     <p className="mt-1 text-gray-600">
                         Pencetakan hanya mengirim referensi penjualan ini ke layanan cetak.
@@ -163,19 +183,32 @@ const SaleDetail = () => {
                     </Alert>
                 ) }
 
-                <Button
-                    variant="contained"
-                    startIcon={ <Printer /> }
-                    onClick={ handlePrint }
-                    disabled={ isPrinting || !isSaleReady }
-                    aria-busy={ isPrinting }
-                    aria-describedby={ printState.status === RECEIPT_PRINT_STATUS.IDLE
-                        ? undefined
-                        : 'receipt-print-status' }
-                >
-                    { isPrinting ? 'Mengirim ke layanan cetak...' : 'Cetak ulang struk' }
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    <Button
+                        variant="outlined"
+                        startIcon={ <Eye aria-hidden="true" /> }
+                        disabled={ !isSaleReady }
+                        onClick={ () => setPreviewedReceipt(saleReference) }
+                    >
+                        Lihat struk
+                    </Button>
+                    <Button
+                        variant="contained"
+                        startIcon={ <Printer aria-hidden="true" /> }
+                        onClick={ handlePrint }
+                        disabled={ isPrinting || !isSaleReady }
+                        aria-busy={ isPrinting }
+                        aria-describedby={ printState.status === RECEIPT_PRINT_STATUS.IDLE
+                            ? undefined
+                            : 'receipt-print-status' }
+                    >
+                        { isPrinting ? 'Mengirim ke layanan cetak...' : 'Cetak ulang struk' }
+                    </Button>
+                </div>
             </section>
+            { isSaleReady && previewedReceipt === saleReference && (
+                <SaleReceiptDialog sale={ saleDetails } onClose={ () => setPreviewedReceipt(null) } />
+            ) }
         </div>
     );
 };

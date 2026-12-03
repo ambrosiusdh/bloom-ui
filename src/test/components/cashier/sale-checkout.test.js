@@ -4,29 +4,42 @@ import {
     createSaleRequest,
     getAdvisoryCashChange,
     getAdvisoryCashShortcuts,
-    getAdvisorySaleEstimate
+    getAdvisorySaleEstimate,
+    getSaleRequestSignature,
+    PAYMENT_TYPES,
+    persistSaleCheckoutAttempt,
+    readSaleCheckoutRecovery,
+    SALE_CHECKOUT_RECOVERY_STORAGE_KEY,
+    validateTender
 } from '@components/cashier/sale-checkout.js';
 
 describe('cashier sale preparation', () => {
-    it('calculates advisory line, subtotal, discount, and total values with exact decimal scaling', () => {
+    it('sums rounded lines after combining the same SKU and location', () => {
         expect(getAdvisorySaleEstimate([
             {
                 sku: 'KAIN-1',
-                price: '12345.6789',
-                quantity: '0.1250'
+                price: '10005',
+                quantity: '0.2500'
             },
             {
-                sku: 'PCS-1',
-                price: '10000',
-                quantity: '2'
-            }
-        ], '500')).toEqual({
-            lineAmounts: {
-                'KAIN-1': '1543.2099',
-                'PCS-1': '20000'
+                sku: 'KAIN-1',
+                stockLocation: 'STORE',
+                price: '10005.00',
+                quantity: '0.25'
             },
-            subtotalAmount: '21543.2099',
-            totalAmount: '21043.2099',
+            {
+                sku: 'KAIN-1',
+                stockLocation: 'WAREHOUSE',
+                price: '10005',
+                quantity: '0.5'
+            }
+        ], '500.00')).toEqual({
+            lineAmounts: {
+                '["KAIN-1","STORE"]': '5003',
+                '["KAIN-1","WAREHOUSE"]': '5003'
+            },
+            subtotalAmount: '10006',
+            totalAmount: '9506',
             hasInvalidLine: false
         });
     });
@@ -37,9 +50,9 @@ describe('cashier sale preparation', () => {
                 sku: 'KAIN-1',
                 quantity: '0.125'
             }
-        ], 'QRIS', '21043.2099', '500', '  Harga langganan  ')).toEqual({
-            discountAmount: '500',
-            paidAmount: '21043.2099',
+        ], 'QRIS', '21043.00', '500', '  Harga langganan  ')).toEqual({
+            discountAmount: 500,
+            paidAmount: 21043,
             description: 'Harga langganan',
             paymentType: 'QRIS',
             saleItemList: [
@@ -52,11 +65,14 @@ describe('cashier sale preparation', () => {
         });
     });
 
-    it('calculates only non-negative advisory cash change with exact decimal scaling', () => {
+    it('calculates exact whole-rupiah change and validates CASH and QRIS tender', () => {
         expect(getAdvisoryCashChange('20000', '18750')).toBe('1250');
-        expect(getAdvisoryCashChange('18750.1250', '18750.125')).toBe('0');
+        expect(getAdvisoryCashChange('18750.0000', '18750')).toBe('0');
         expect(getAdvisoryCashChange('18000', '18750')).toBeNull();
         expect(getAdvisoryCashChange('not-money', '18750')).toBeNull();
+        expect(validateTender('18000', '18750', PAYMENT_TYPES.CASH)).toMatch(/kurang/);
+        expect(validateTender('18751', '18750', PAYMENT_TYPES.QRIS)).toMatch(/harus sama/);
+        expect(validateTender('18750.00', '18750', PAYMENT_TYPES.QRIS)).toBe('');
     });
 
     it('suggests exact and useful rounded CASH amounts without changing the official total', () => {
@@ -71,5 +87,35 @@ describe('cashier sale preparation', () => {
             '4100000'
         ]);
         expect(getAdvisoryCashShortcuts('not-money')).toEqual([]);
+    });
+
+    it('retains an ambiguous pre-V24 request with its original amount strings and key', () => {
+        const request = {
+            discountAmount: '0.0000',
+            paidAmount: '12500.0000',
+            description: '',
+            paymentType: PAYMENT_TYPES.CASH,
+            saleItemList: [
+                {
+                    itemSku: 'KAIN-1',
+                    quantity: '0.5',
+                    stockLocation: 'STORE'
+                }
+            ]
+        };
+        const attempt = {
+            ownerAccountId: '101',
+            key: 'sale-before-v24',
+            request,
+            signature: getSaleRequestSignature(request),
+            displayLines: []
+        };
+
+        persistSaleCheckoutAttempt(attempt.ownerAccountId, attempt);
+        expect(readSaleCheckoutRecovery(attempt.ownerAccountId)).toEqual({
+            status: 'available',
+            attempt
+        });
+        sessionStorage.removeItem(SALE_CHECKOUT_RECOVERY_STORAGE_KEY);
     });
 });

@@ -13,6 +13,7 @@ import {
     DialogContent,
     DialogTitle
 } from '@mui/material';
+import { CopyIcon } from 'lucide-react';
 import PropTypes from 'prop-types';
 
 import cashSessionApi from '@api/cash-session.js';
@@ -44,6 +45,7 @@ export default function CloseCashSessionDialog({
     const [preview, setPreview] = useState(null);
     const [previewError, setPreviewError] = useState('');
     const [actualCash, setActualCash] = useState('');
+    const [copiedExpectedCash, setCopiedExpectedCash] = useState(false);
     const [reviewedActualCash, setReviewedActualCash] = useState('');
     const [step, setStep] = useState('entry');
     const [fieldError, setFieldError] = useState('');
@@ -58,6 +60,11 @@ export default function CloseCashSessionDialog({
     const submitErrorRef = useRef(null);
     const submitInProgressRef = useRef(false);
     const mountedRef = useRef(false);
+
+    const expectedCash = String(preview?.expectedClosingCash ?? '');
+    const expectedCashLabel = expectedCash ? formatRupiah(expectedCash) : 'Tidak tersedia';
+    const canCopyExpectedCash = preview?.sessionId === session?.id
+        && !validateCashAmount(expectedCash, 'Kas aktual');
 
     useEffect(() => {
         mountedRef.current = true;
@@ -107,6 +114,7 @@ export default function CloseCashSessionDialog({
         }
 
         setActualCash('');
+        setCopiedExpectedCash(false);
         setReviewedActualCash('');
         setStep('entry');
         setFieldError('');
@@ -148,9 +156,16 @@ export default function CloseCashSessionDialog({
 
     const changeActualCash = value => {
         setActualCash(value);
+        setCopiedExpectedCash(false);
         setFieldError('');
         setSubmitError('');
         setRecoveryMessage('');
+    };
+
+    const copyExpectedCash = () => {
+        changeActualCash(String(normalizeMoney(expectedCash)));
+        setCopiedExpectedCash(true);
+        inputRef.current?.focus();
     };
 
     const recoverSessionStatus = async () => {
@@ -202,6 +217,7 @@ export default function CloseCashSessionDialog({
         }
 
         setReviewedActualCash(normalizeMoney(actualCash));
+        setCopiedExpectedCash(false);
         setSubmitError('');
         setRecoveryMessage('');
         setStep('review');
@@ -293,7 +309,7 @@ export default function CloseCashSessionDialog({
                 <DialogContent className="space-y-4">
                     <p id="actual-cash-description" className="text-sm text-gray-600">
                         { step === 'entry'
-                            ? 'Hitung uang fisik di laci. Selisih resmi ditentukan server saat sesi ditutup.'
+                            ? 'Hitung uang fisik di laci sebelum mengisi kas aktual.'
                             : 'Periksa kas aktual sekali lagi sebelum mengirim penutupan.' }
                     </p>
 
@@ -320,9 +336,29 @@ export default function CloseCashSessionDialog({
                     { previewStatus === 'ready' && step === 'entry' && (
                         <div className="rounded-lg bg-gray-50 p-3">
                             <p className="text-sm text-gray-600">Uang kas yang diharapkan (server)</p>
-                            <p className="text-xl font-bold">
-                                { formatRupiah(preview?.expectedClosingCash) }
+                            <p className="break-words text-xl font-bold">
+                                { expectedCashLabel }
                             </p>
+                            { canCopyExpectedCash && (
+                                <>
+                                    <Button
+                                        type="button"
+                                        startIcon={ <CopyIcon size={ 16 } aria-hidden="true" /> }
+                                        onClick={ copyExpectedCash }
+                                        disabled={ isClosing || isRecovering }
+                                        aria-describedby="copy-expected-cash-description"
+                                        sx={ {
+                                            minHeight: 44,
+                                            textAlign: 'left'
+                                        } }
+                                    >
+                                        Salin ke kas aktual
+                                    </Button>
+                                    <p id="copy-expected-cash-description" className="text-sm text-gray-600">
+                                        Gunakan jika hasil hitung uang fisik sama.
+                                    </p>
+                                </>
+                            ) }
                         </div>
                     ) }
 
@@ -366,7 +402,7 @@ export default function CloseCashSessionDialog({
                             ) }
                             error={ Boolean(fieldError) }
                             helperText={ fieldError
-                                || 'Gunakan format Indonesia, misalnya 2.847.000 atau 2.847.000,50.' }
+                                || 'Masukkan rupiah utuh, misalnya 2.847.000.' }
                             groupSeparator="."
                             decimalSeparator=","
                             currencySymbol="Rp"
@@ -382,11 +418,11 @@ export default function CloseCashSessionDialog({
                             className="rounded-lg border border-gray-200 p-4"
                             aria-label="Ringkasan penutupan"
                         >
-                            <dl className="grid gap-3 text-sm">
+                            <dl className="grid gap-3 text-sm [overflow-wrap:anywhere]">
                                 <div>
                                     <dt className="text-gray-600">Kas diharapkan (pratinjau server)</dt>
                                     <dd className="text-lg font-bold">
-                                        { formatRupiah(preview?.expectedClosingCash) }
+                                        { expectedCashLabel }
                                     </dd>
                                 </div>
                                 <div>
@@ -406,6 +442,9 @@ export default function CloseCashSessionDialog({
                             </Alert>
                         </div>
                     ) }
+                    <div role="status" className="sr-only">
+                        { copiedExpectedCash ? 'Nominal disalin ke kas aktual.' : '' }
+                    </div>
                 </DialogContent>
                 <DialogActions>
                     { step === 'entry' ? (

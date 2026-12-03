@@ -22,7 +22,7 @@ vi.mock('@api/cash-session.js', () => ({ default: cashSessionApi }));
 
 const currentSession = {
     id: 17,
-    openingCash: '500000.5000',
+    openingCash: '500000.0000',
     expectedClosingCash: '999999.0000',
     openedAt: '2026-08-25T01:00:00Z',
     openedBy: 'admin',
@@ -95,31 +95,31 @@ describe('CurrentCashSession', () => {
 
         await user.type(input, '500,50,1');
         await user.click(screen.getByRole('button', { name: 'Buka sesi' }));
-        expect(screen.getByText('Masukkan nominal uang yang valid.')).toBeInTheDocument();
+        expect(screen.getByText('Masukkan nominal rupiah tanpa pecahan.')).toBeInTheDocument();
         expect(cashSessionApi.openSession).not.toHaveBeenCalled();
 
         await user.clear(input);
         await user.type(input, '1234567890123456');
         expect(input).toHaveValue('1.234.567.890.123.456');
         await user.click(screen.getByRole('button', { name: 'Buka sesi' }));
-        expect(screen.getByText(/Maksimal 15 angka/)).toBeInTheDocument();
+        expect(screen.getByText(/Nominal maksimal Rp/)).toBeInTheDocument();
         expect(input).toHaveFocus();
 
         await user.clear(input);
-        await user.type(input, '500000,5000');
-        expect(input).toHaveValue('500.000,5000');
+        await user.type(input, '500000,0000');
+        expect(input).toHaveValue('500.000,0000');
         await user.dblClick(screen.getByRole('button', { name: 'Buka sesi' }));
 
         expect(cashSessionApi.openSession).toHaveBeenCalledTimes(1);
         expect(cashSessionApi.openSession).toHaveBeenCalledWith({
-            data: { openingCash: '500000.5000' }
+            data: { openingCash: 500000 }
         }, undefined);
         expect(screen.getByRole('button', { name: 'Membuka...' })).toBeDisabled();
 
         await act(async () => openingRequest.resolve({ data: { data: currentSession } }));
         const success = await screen.findByText('Sesi kas #17 berhasil dibuka.');
         await waitFor(() => expect(success.closest('[role="status"]')).toHaveFocus());
-        expect(screen.getByText('Rp 500.000,5')).toBeInTheDocument();
+        expect(screen.getByText('Rp 500.000')).toBeInTheDocument();
         expect(screen.getByText('admin')).toBeInTheDocument();
         expect(screen.queryByText(/999.999/)).not.toBeInTheDocument();
     });
@@ -144,7 +144,7 @@ describe('CurrentCashSession', () => {
         expect(await screen.findByText(/Sesi kas sudah dibuka di tempat lain/))
             .toBeInTheDocument();
         await waitFor(() => expect(cashSessionApi.getCurrentSession).toHaveBeenCalledTimes(2));
-        expect(await screen.findByText('Rp 500.000,5')).toBeInTheDocument();
+        expect(await screen.findByText('Rp 500.000')).toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
@@ -178,8 +178,8 @@ describe('CurrentCashSession', () => {
         const closedSession = {
             ...currentSession,
             expectedClosingCash: '1010000.0000',
-            actualClosingCash: '1000000.5000',
-            difference: '-9999.5000',
+            actualClosingCash: '1000000.0000',
+            difference: '-10000',
             closedAt: '2026-08-25T09:00:00Z',
             closedBy: 'supervisor',
             status: 'CLOSED',
@@ -203,15 +203,15 @@ describe('CurrentCashSession', () => {
         expect(screen.getByText('Kas aktual wajib diisi.')).toBeInTheDocument();
         expect(cashSessionApi.closeSession).not.toHaveBeenCalled();
 
-        await user.type(input, '1000000,5000');
-        expect(input).toHaveValue('1.000.000,5000');
+        await user.type(input, '1000000,0000');
+        expect(input).toHaveValue('1.000.000,0000');
         await user.click(screen.getByRole('button', { name: 'Tinjau penutupan' }));
 
         expect(screen.getByRole('heading', { name: 'Konfirmasi tutup sesi #17' }))
             .toBeInTheDocument();
         expect(screen.getByText('Kas diharapkan (pratinjau server)'))
             .toBeInTheDocument();
-        expect(screen.getByText('Kas aktual').nextSibling).toHaveTextContent('Rp 1.000.000,5');
+        expect(screen.getByText('Kas aktual').nextSibling).toHaveTextContent('Rp 1.000.000');
         expect(screen.getByText('Ditentukan server setelah penutupan')).toBeInTheDocument();
         const backButton = screen.getByRole('button', { name: 'Kembali periksa' });
         await waitFor(() => expect(backButton).toHaveFocus());
@@ -220,7 +220,7 @@ describe('CurrentCashSession', () => {
         await user.dblClick(screen.getByRole('button', { name: 'Tutup sesi kas' }));
         expect(cashSessionApi.closeSession).toHaveBeenCalledTimes(1);
         expect(cashSessionApi.closeSession).toHaveBeenCalledWith(17, {
-            data: { actualClosingCash: '1000000.5000' }
+            data: { actualClosingCash: 1000000 }
         }, undefined);
         expect(screen.getByRole('button', { name: 'Menutup...' })).toBeDisabled();
         expect(useCashSessionStore.getState().drawerActionsEnabled).toBe(false);
@@ -233,9 +233,9 @@ describe('CurrentCashSession', () => {
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         expect(screen.getByText('Ditutup')).toBeInTheDocument();
         expect(screen.getByText('Rp 1.010.000')).toBeInTheDocument();
-        expect(screen.getByText('Rp 1.000.000,5')).toBeInTheDocument();
+        expect(screen.getByText('Rp 1.000.000')).toBeInTheDocument();
         expect(screen.getByText('Selisih kurang')).toBeInTheDocument();
-        expect(screen.getByText('-Rp 9.999,5')).toBeInTheDocument();
+        expect(screen.getByText('-Rp 10.000')).toBeInTheDocument();
         expect(screen.getByText('supervisor')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Tutup sesi kas' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Periksa status sesi' })).toBeInTheDocument();
@@ -245,6 +245,70 @@ describe('CurrentCashSession', () => {
         expect(await screen.findByText(/Tidak ada sesi kas terbuka/)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Buka sesi kas' })).toBeInTheDocument();
         expect(cashSessionApi.getCurrentSession).toHaveBeenCalledTimes(2);
+    });
+
+    it('copies the preview by keyboard and requires review and confirmation of the editable amount', async () => {
+        const user = userEvent.setup();
+        cashSessionApi.getCurrentSession.mockResolvedValue({ data: { data: currentSession } });
+        cashSessionApi.getExpectedCash.mockResolvedValue({
+            data: {
+                data: {
+                    sessionId: 17,
+                    expectedClosingCash: '123456789012345'
+                }
+            }
+        });
+        render(<CurrentCashSession />);
+
+        await user.click(await screen.findByRole('button', { name: 'Tutup sesi kas' }));
+        const copyButton = await screen.findByRole('button', { name: 'Salin ke kas aktual' });
+        const input = screen.getByLabelText(/Kas aktual di laci/);
+        expect(input).toHaveValue('');
+        expect(input).toHaveFocus();
+
+        await user.tab({ shift: true });
+        expect(copyButton).toHaveFocus();
+        await user.keyboard('{Enter}');
+
+        expect(input).toHaveValue('123.456.789.012.345');
+        expect(input).toHaveFocus();
+        expect(screen.getByText('Nominal disalin ke kas aktual.')).toBeInTheDocument();
+        expect(cashSessionApi.closeSession).not.toHaveBeenCalled();
+
+        await user.click(screen.getByRole('button', { name: 'Tinjau penutupan' }));
+        expect(screen.getByText('Kas aktual').nextSibling)
+            .toHaveTextContent('Rp 123.456.789.012.345');
+        expect(screen.queryByRole('button', { name: 'Salin ke kas aktual' })).not.toBeInTheDocument();
+        expect(cashSessionApi.closeSession).not.toHaveBeenCalled();
+
+        await user.click(screen.getByRole('button', { name: 'Kembali periksa' }));
+        const editableInput = screen.getByLabelText(/Kas aktual di laci/);
+        await user.clear(editableInput);
+        await user.type(editableInput, '100');
+        await user.click(screen.getByRole('button', { name: 'Tinjau penutupan' }));
+        expect(screen.getByText('Kas aktual').nextSibling).toHaveTextContent('Rp 100');
+    });
+
+    it.each([
+        ['-10.0000', '-Rp 10'],
+        [null, 'Tidak tersedia']
+    ])('keeps manual entry available when expected cash is %s', async (expectedClosingCash, label) => {
+        const user = userEvent.setup();
+        cashSessionApi.getCurrentSession.mockResolvedValue({ data: { data: currentSession } });
+        cashSessionApi.getExpectedCash.mockResolvedValue({
+            data: {
+                data: {
+                    sessionId: 17,
+                    expectedClosingCash
+                }
+            }
+        });
+        render(<CurrentCashSession />);
+
+        await user.click(await screen.findByRole('button', { name: 'Tutup sesi kas' }));
+        expect(await screen.findByText(label)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Salin ke kas aktual' })).not.toBeInTheDocument();
+        expect(screen.getByLabelText(/Kas aktual di laci/)).toBeEnabled();
     });
 
     it('recovers an already-closed conflict and renders the positive server variance', async () => {
@@ -301,10 +365,12 @@ describe('CurrentCashSession', () => {
 
         await user.click(await screen.findByRole('button', { name: 'Tutup sesi kas' }));
         expect(await screen.findByText('Gagal terhubung ke server.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Salin ke kas aktual' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Tinjau penutupan' })).toBeDisabled();
 
         await user.click(screen.getByRole('button', { name: 'Coba lagi' }));
         expect(await screen.findByText('Rp 999.999')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Salin ke kas aktual' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Tinjau penutupan' })).toBeEnabled();
         expect(cashSessionApi.getExpectedCash).toHaveBeenCalledTimes(2);
     });
@@ -327,7 +393,7 @@ describe('CurrentCashSession', () => {
 
         await user.click(await screen.findByRole('button', { name: 'Tutup sesi kas' }));
         const input = await screen.findByLabelText(/Kas aktual di laci/);
-        await user.type(input, '999999,50');
+        await user.type(input, '999999,00');
         await user.click(screen.getByRole('button', { name: 'Tinjau penutupan' }));
         await user.click(screen.getByRole('button', { name: 'Tutup sesi kas' }));
 
@@ -342,7 +408,7 @@ describe('CurrentCashSession', () => {
         await user.click(screen.getByRole('button', { name: 'Periksa status' }));
 
         expect(await screen.findByText(/Sesi masih terbuka/)).toBeInTheDocument();
-        expect(screen.getByLabelText(/Kas aktual di laci/)).toHaveValue('999.999,50');
+        expect(screen.getByLabelText(/Kas aktual di laci/)).toHaveValue('999.999,00');
         expect(cashSessionApi.getSessionDetails).toHaveBeenCalledWith(17, undefined);
         expect(cashSessionApi.getExpectedCash).toHaveBeenCalledTimes(2);
         expect(cashSessionApi.closeSession).toHaveBeenCalledTimes(1);
@@ -357,6 +423,7 @@ describe('CurrentCashSession', () => {
 
         await user.click(await screen.findByRole('button', { name: 'Tutup sesi kas' }));
         await waitFor(() => expect(cashSessionApi.getExpectedCash).toHaveBeenCalledTimes(1));
+        expect(screen.queryByRole('button', { name: 'Salin ke kas aktual' })).not.toBeInTheDocument();
         const previewOptions = cashSessionApi.getExpectedCash.mock.calls[0][1];
         expect(previewOptions.signal).toBeInstanceOf(AbortSignal);
         expect(previewOptions.signal.aborted).toBe(false);

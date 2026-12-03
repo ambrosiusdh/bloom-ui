@@ -23,11 +23,13 @@ import {
     formatRupiah,
     getMoneySign
 } from '@components/cash-session/cash-session-money.js';
+import SaleReceiptDialog, { SaleReceiptAmounts } from '@components/sale/SaleReceiptDialog.jsx';
 import {
     useAuthStore,
     useCashSessionStore,
     useSaleStore
 } from '@stores/index.js';
+import { validateMoney } from '@utils/money-utils.js';
 import { formatQuantity } from '@utils/quantity-utils.js';
 import {
     EMPTY_RECEIPT_PRINT_STATE,
@@ -46,9 +48,11 @@ import {
     getSaleRequestSignature,
     PAYMENT_TYPES,
     persistSaleCheckoutAttempt,
+    persistSaleCheckoutResult,
     readSaleCheckoutRecovery,
     validateDiscountAmount,
-    validatePaidAmount
+    validatePaidAmount,
+    validateTender
 } from './sale-checkout.js';
 
 const LOCKED_PHASES = new Set([
@@ -101,16 +105,17 @@ export default function CashierCheckout({
     const [paymentType, setPaymentType] = useState(
         recoveredRequest?.paymentType || PAYMENT_TYPES.CASH
     );
-    const [paidAmount, setPaidAmount] = useState(recoveredRequest?.paidAmount || '');
+    const [paidAmount, setPaidAmount] = useState(String(recoveredRequest?.paidAmount ?? ''));
     const [paidAmountError, setPaidAmountError] = useState('');
     const [discountAmount, setDiscountAmount] = useState(
-        recoveredRequest?.discountAmount || '0'
+        String(recoveredRequest?.discountAmount ?? '0')
     );
     const [discountAmountError, setDiscountAmountError] = useState('');
     const [discountDescription, setDiscountDescription] = useState(
         recoveredRequest?.description || ''
     );
     const [phase, setPhase] = useState(() => {
+        if (initialRecovery.status === 'completed') return 'success';
         if (initialRecovery.status === 'available') return 'unknown';
         if (['foreign', 'quarantined'].includes(initialRecovery.status)) return 'quarantined';
         return 'idle';
@@ -122,9 +127,13 @@ export default function CashierCheckout({
         ? 'Permintaan tersimpan dari percobaan sebelumnya. Periksa hasilnya sebelum mengirim ulang.'
         : '');
     const [cartError, setCartError] = useState('');
-    const [result, setResult] = useState(null);
+    const [completed, setCompleted] = useState(initialRecovery.completed ?? null);
+    const [receiptOpen, setReceiptOpen] = useState(false);
+    const result = completed?.ownerAccountId === ownerAccountId ? completed?.sale : null;
+    const qaCheckout = import.meta.env.MODE === 'qa';
 
     const attemptRef = useRef(recoveredAttempt);
+    const automaticPrintRef = useRef(null);
     const inFlightRef = useRef(false);
     const mountedRef = useRef(true);
     const ownerAccountIdRef = useRef(ownerAccountId);
@@ -135,6 +144,7 @@ export default function CashierCheckout({
     const printFeedbackRef = useRef(null);
     const reviewButtonRef = useRef(null);
     const focusReviewButtonRef = useRef(false);
+    const lastQrisEstimateRef = useRef(null);
 
     const checkoutLocked = LOCKED_PHASES.has(phase);
     const currentRequest = createSaleRequest(
@@ -146,9 +156,13 @@ export default function CashierCheckout({
     );
     const currentSignature = getSaleRequestSignature(currentRequest);
     const estimate = getAdvisorySaleEstimate(itemList, discountAmount);
+    const invalidDiscount = validateDiscountAmount(discountAmount);
+    const estimateUnavailable = estimate.hasInvalidLine || Boolean(invalidDiscount)
+        || getMoneySign(estimate.totalAmount) <= 0;
     const hasDiscount = getMoneySign(discountAmount) > 0;
-    const advisoryCashChange = getAdvisoryCashChange(paidAmount, estimate.totalAmount);
-    const cashShortcuts = estimate.hasInvalidLine
+    const advisoryCashChange = estimateUnavailable ? null
+        : getAdvisoryCashChange(paidAmount, estimate.totalAmount);
+    const cashShortcuts = estimateUnavailable
         ? []
         : getAdvisoryCashShortcuts(estimate.totalAmount).map((value, index) => ({
             label: index === 0 ? 'Uang pas' : formatRupiah(value),
@@ -183,7 +197,10 @@ export default function CashierCheckout({
 
         const recovery = readSaleCheckoutRecovery(ownerAccountId);
         setConfirmationRequest(null);
-        setResult(null);
+        if (completed && !recovery.completed) onSaleCompleted(null);
+        setCompleted(recovery.completed ?? null);
+        setReceiptOpen(false);
+        automaticPrintRef.current = null;
         setFailureMessage('');
         setCartError('');
 
@@ -192,8 +209,8 @@ export default function CashierCheckout({
             attemptRef.current = nextAttempt;
             setAttempt(nextAttempt);
             setPaymentType(nextAttempt.request.paymentType);
-            setPaidAmount(nextAttempt.request.paidAmount);
-            setDiscountAmount(nextAttempt.request.discountAmount);
+            setPaidAmount(String(nextAttempt.request.paidAmount));
+            setDiscountAmount(String(nextAttempt.request.discountAmount));
             setDiscountDescription(nextAttempt.request.description);
             setUnknownMessage(
                 'Permintaan tersimpan dari percobaan sebelumnya. Periksa hasilnya sebelum mengirim ulang.'
@@ -205,10 +222,12 @@ export default function CashierCheckout({
         attemptRef.current = null;
         setAttempt(null);
         setUnknownMessage('');
-        setPhase(['foreign', 'quarantined'].includes(recovery.status)
-            ? 'quarantined'
-            : 'idle');
-    }, [ownerAccountId]);
+        if (recovery.status === 'completed') {
+            setPhase('success');
+        } else {
+            setPhase(['foreign', 'quarantined'].includes(recovery.status) ? 'quarantined' : 'idle');
+        }
+    }, [completed, ownerAccountId, onSaleCompleted]);
 
     useEffect(() => {
         onLockChange(checkoutLocked);
@@ -234,17 +253,38 @@ export default function CashierCheckout({
     }, [phase]);
 
     useEffect(() => {
-        if (printState.status === RECEIPT_PRINT_STATUS.SUCCESS
-            || printState.status === RECEIPT_PRINT_STATUS.ERROR) {
+        if (!qaCheckout && (printState.status === RECEIPT_PRINT_STATUS.SUCCESS
+            || printState.status === RECEIPT_PRINT_STATUS.ERROR)) {
             printFeedbackRef.current?.focus();
         }
-    }, [printState.status]);
+    }, [printState.status, qaCheckout]);
 
     useEffect(() => {
-        if (phase === 'success' && result?.code) {
-            printReceipt(result.code).catch(() => undefined);
-        }
-    }, [phase, printReceipt, result?.code]);
+        if (!result) return;
+
+        onSaleCompleted(result);
+        if (automaticPrintRef.current !== result.code) return;
+
+        automaticPrintRef.current = null;
+        if (!qaCheckout) printReceipt(result.code).catch(() => undefined);
+    }, [onSaleCompleted, printReceipt, qaCheckout, result]);
+
+    useEffect(() => {
+        const nextAmount = paymentType === PAYMENT_TYPES.QRIS && !estimateUnavailable
+            ? estimate.totalAmount : null;
+        const changed = nextAmount !== lastQrisEstimateRef.current;
+        lastQrisEstimateRef.current = nextAmount;
+
+        if (!changed || nextAmount === null || !isPreparationPhase) return;
+
+        setPaidAmount(nextAmount);
+        setPaidAmountError('');
+    }, [
+        estimateUnavailable,
+        estimate.totalAmount,
+        isPreparationPhase,
+        paymentType
+    ]);
 
     const resetKnownFailure = () => {
         setFailureMessage('');
@@ -257,19 +297,24 @@ export default function CashierCheckout({
             attemptRef.current = null;
             setAttempt(null);
         }
-        setResult(null);
     };
 
     const changePaymentType = (_event, nextPaymentType) => {
         if (!nextPaymentType) return;
 
+        const nextPaidAmount = nextPaymentType === PAYMENT_TYPES.QRIS
+            && !estimateUnavailable
+            ? estimate.totalAmount
+            : paidAmount;
+
         setPaymentType(nextPaymentType);
+        setPaidAmount(nextPaidAmount);
         setPaidAmountError('');
         resetKnownFailure();
         resetAttemptWhenRequestChanges(createSaleRequest(
             itemList,
             nextPaymentType,
-            paidAmount,
+            nextPaidAmount,
             discountAmount,
             discountDescription
         ));
@@ -293,15 +338,24 @@ export default function CashierCheckout({
         const nextDescription = getMoneySign(nextDiscountAmount) > 0
             ? discountDescription
             : '';
+        const nextEstimate = getAdvisorySaleEstimate(itemList, nextDiscountAmount);
+        const nextPaidAmount = paymentType === PAYMENT_TYPES.QRIS
+            && !nextEstimate.hasInvalidLine
+            && !validateDiscountAmount(nextDiscountAmount)
+            && getMoneySign(nextEstimate.totalAmount) > 0
+            ? nextEstimate.totalAmount
+            : paidAmount;
 
         setDiscountAmount(nextDiscountAmount);
         setDiscountDescription(nextDescription);
+        setPaidAmount(nextPaidAmount);
+        setPaidAmountError('');
         setDiscountAmountError('');
         resetKnownFailure();
         resetAttemptWhenRequestChanges(createSaleRequest(
             itemList,
             paymentType,
-            paidAmount,
+            nextPaidAmount,
             nextDiscountAmount,
             nextDescription
         ));
@@ -326,7 +380,17 @@ export default function CashierCheckout({
             return;
         }
 
-        clearSaleCheckoutRecovery(completedAttempt.ownerAccountId, completedAttempt.key);
+        const completedSale = {
+            ownerAccountId: completedAttempt.ownerAccountId,
+            key: completedAttempt.key,
+            sale
+        };
+        try {
+            persistSaleCheckoutResult(completedAttempt.ownerAccountId, completedSale);
+        } catch {
+            clearSaleCheckoutRecovery(completedAttempt.ownerAccountId, completedAttempt.key);
+        }
+
         attemptRef.current = null;
         setAttempt(null);
         setConfirmationRequest(null);
@@ -338,9 +402,9 @@ export default function CashierCheckout({
         setFailureMessage('');
         setUnknownMessage('');
         setCartError('');
-        setResult(sale);
+        automaticPrintRef.current = sale.code;
+        setCompleted(completedSale);
         setPhase('success');
-        onSaleCompleted(sale);
     };
 
     const markUnknown = (message, currentAttempt) => {
@@ -511,14 +575,23 @@ export default function CashierCheckout({
             return;
         }
 
-        const nextPaidAmountError = validatePaidAmount(paidAmount);
-        const nextDiscountAmountError = validateDiscountAmount(discountAmount);
-        setPaidAmountError(nextPaidAmountError);
-        setDiscountAmountError(nextDiscountAmountError);
         setCartError('');
         setFailureMessage('');
-        setResult(null);
-        if (nextPaidAmountError || nextDiscountAmountError) return;
+
+        if (estimate.hasInvalidLine || validateMoney(estimate.subtotalAmount, 'Subtotal')) {
+            setFailureMessage('Periksa jumlah dan harga barang. Subtotal maksimal Rp 999.999.999.999.999.');
+            setPhase('failed');
+            return;
+        }
+
+        const nextDiscountAmountError = invalidDiscount
+            || (getMoneySign(estimate.totalAmount) <= 0
+                ? 'Total penjualan setelah diskon harus lebih dari Rp 0.' : '');
+        const nextPaidAmountError = nextDiscountAmountError ? validatePaidAmount(paidAmount)
+            : validateTender(paidAmount, estimate.totalAmount, paymentType);
+        setPaidAmountError(nextPaidAmountError);
+        setDiscountAmountError(nextDiscountAmountError);
+        if (nextDiscountAmountError || nextPaidAmountError) return;
 
         setConfirmationRequest(currentRequest);
         setPhase('confirmation');
@@ -570,7 +643,8 @@ export default function CashierCheckout({
     };
 
     const startNextSale = () => {
-        setResult(null);
+        clearSaleCheckoutRecovery(ownerAccountId, completed.key);
+        setCompleted(null);
         setPhase('idle');
         onSaleCompleted(null);
     };
@@ -606,6 +680,9 @@ export default function CashierCheckout({
                         : 'Keranjang dan permintaan dipertahankan sampai server memberikan hasil pasti.' }
                 </p>
             ) }
+            { qaCheckout && (
+                <Alert severity="info" className="mt-3">Mode QA. Struk ditampilkan di layar tanpa pencetakan.</Alert>
+            ) }
 
             { confirmationRequest && ['confirmation', 'submitting', 'checking'].includes(phase) && (
                 <CashierPurchaseConfirmationModal
@@ -625,7 +702,7 @@ export default function CashierCheckout({
                 >
                     <span>Perkiraan bayar</span>
                     <strong className="tabular-nums">
-                        { estimate.hasInvalidLine ? 'Belum tersedia' : formatRupiah(estimate.totalAmount) }
+                        { estimateUnavailable ? 'Belum tersedia' : formatRupiah(estimate.totalAmount) }
                     </strong>
                     <small>Dari harga yang tampil. Total akhir ditetapkan server.</small>
                 </div>
@@ -661,7 +738,7 @@ export default function CashierCheckout({
                                 </span>
                             ) }
                     </div>
-                    <div className="mt-3 rounded border border-amber-300 bg-white p-3 text-sm text-slate-800">
+                    <div className="cashier-checkout__saved-request mt-3 rounded border p-3 text-sm">
                         <div className="font-semibold">
                             Permintaan tersimpan · { PAYMENT_LABELS[attempt?.request?.paymentType] }
                         </div>
@@ -756,33 +833,9 @@ export default function CashierCheckout({
                         </div>
                     </div>
 
-                    <dl
-                        className="cashier-checkout__receipt"
-                        aria-label="Nilai resmi penjualan dari server"
-                    >
-                        <div>
-                            <dt>Subtotal</dt>
-                            <dd>{ formatRupiah(result.subtotalAmount) }</dd>
-                        </div>
-                        <div>
-                            <dt>Diskon</dt>
-                            <dd>{ formatRupiah(result.discountAmount) }</dd>
-                        </div>
-                        <div className="cashier-checkout__receipt-total">
-                            <dt>Total</dt>
-                            <dd>{ formatRupiah(result.totalAmount) }</dd>
-                        </div>
-                        <div>
-                            <dt>Dibayar · { PAYMENT_LABELS[result.paymentType] }</dt>
-                            <dd>{ formatRupiah(result.paidAmount) }</dd>
-                        </div>
-                        <div>
-                            <dt>Kembalian</dt>
-                            <dd>{ formatRupiah(result.changeAmount) }</dd>
-                        </div>
-                    </dl>
+                    <SaleReceiptAmounts sale={ result } />
 
-                    { printState.status !== RECEIPT_PRINT_STATUS.IDLE && (
+                    { !qaCheckout && printState.status !== RECEIPT_PRINT_STATUS.IDLE && (
                         <Alert
                             id="cashier-receipt-print-status"
                             severity={ printState.status === RECEIPT_PRINT_STATUS.ERROR
@@ -829,6 +882,18 @@ export default function CashierCheckout({
                         >
                             Penjualan baru
                         </Button>
+                        <Button fullWidth onClick={ () => setReceiptOpen(true) }>
+                            Lihat struk
+                        </Button>
+                        { !qaCheckout && printState.status === RECEIPT_PRINT_STATUS.IDLE && (
+                            <Button
+                                fullWidth
+                                startIcon={ <Printer size={ 16 } aria-hidden="true" /> }
+                                onClick={ () => printReceipt(result.code).catch(() => undefined) }
+                            >
+                                Cetak ulang struk
+                            </Button>
+                        ) }
                         <Button
                             component={ Link }
                             to={ `/sales/${ encodeURIComponent(result.code) }` }
@@ -838,6 +903,12 @@ export default function CashierCheckout({
                             Buka detail penjualan
                         </Button>
                     </div>
+                    { receiptOpen && (
+                        <SaleReceiptDialog
+                            sale={ result }
+                            onClose={ () => setReceiptOpen(false) }
+                        />
+                    ) }
                 </div>
             ) }
 
@@ -862,7 +933,7 @@ export default function CashierCheckout({
                         <ToggleButton value={ PAYMENT_TYPES.CASH }>Tunai</ToggleButton>
                         <ToggleButton value={ PAYMENT_TYPES.QRIS }>QRIS</ToggleButton>
                     </ToggleButtonGroup>
-                    <p className="mt-2 text-xs text-slate-600">
+                    <p className="cashier-checkout__guidance mt-2 text-xs">
                         { paymentType === PAYMENT_TYPES.CASH
                             ? 'Masukkan uang yang benar-benar diterima.'
                             : 'Masukkan nominal yang sudah terkonfirmasi di perangkat QRIS.' }
@@ -882,7 +953,7 @@ export default function CashierCheckout({
                     error={ Boolean(paidAmountError) }
                     helperText={ paidAmountError || (paymentType === PAYMENT_TYPES.CASH
                         ? 'Kembalian resmi dihitung server dari nominal tunai ini.'
-                        : 'Masukkan nominal yang sudah terkonfirmasi di perangkat QRIS.') }
+                        : 'Diisi otomatis dari perkiraan saat barang atau diskon berubah. Server memvalidasi nominal ini terhadap total resmi.') }
                     inputRef={ paidAmountRef }
                     groupSeparator=","
                     decimalSeparator="."
@@ -956,7 +1027,7 @@ export default function CashierCheckout({
                 ) }
 
                 { phase === 'failed' && (
-                    <div className="rounded border bg-slate-50 p-3 text-sm text-slate-700">
+                    <div className="cashier-checkout__retained-cart rounded border p-3 text-sm">
                         <div className="font-semibold">Keranjang tetap tersimpan</div>
                         { itemList.map(item => (
                             <div key={ item.sku }>

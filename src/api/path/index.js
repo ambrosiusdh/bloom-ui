@@ -11,6 +11,8 @@ const ITEM = {
     detail: sku => `/api/items/${sku}`,
     deactivate: sku => `/api/items/${sku}`,
     auditLog: sku => `/api/items/${sku}/audit-log`,
+    barcode: sku => `/api/items/${ encodeURIComponent(sku) }/barcode`,
+    bulkBarcode: '/api/items/barcode/bulk',
 }
 
 const ITEM_CATEGORY = {
@@ -34,6 +36,8 @@ const GOODS_RECEIPT = {
     list: '/api/goods-receipts',
     create: '/api/goods-receipts',
     detail: '/api/goods-receipts/details',
+    submission: '/api/goods-receipts/submission',
+    cancel: '/api/goods-receipts/cancel'
 }
 
 const STOCK_ADJUSTMENT = {
@@ -49,7 +53,9 @@ const STOCK_MOVEMENT = {
 }
 
 const STOCK_TRANSFER = {
-    create: '/api/stock-transfers'
+    create: '/api/stock-transfers',
+    list: '/api/stock-transfers',
+    details: '/api/stock-transfers/details'
 }
 
 const CASH_SESSION = {
@@ -57,6 +63,7 @@ const CASH_SESSION = {
     current: '/api/cash-sessions/current',
     open: '/api/cash-sessions/open',
     detail: sessionId => `/api/cash-sessions/${ sessionId }`,
+    movements: sessionId => `/api/cash-sessions/${ sessionId }/movements`,
     expectedCash: sessionId => `/api/cash-sessions/${ sessionId }/expected-cash`,
     close: sessionId => `/api/cash-sessions/${ sessionId }/close`
 }
@@ -83,7 +90,8 @@ const EXPENSE = {
 }
 
 const SUPPLIER_PAYMENT = {
-    create: '/api/goods-receipts/payments'
+    create: '/api/goods-receipts/payments',
+    history: '/api/goods-receipts/payments'
 }
 
 export {

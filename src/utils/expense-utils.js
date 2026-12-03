@@ -1,7 +1,7 @@
 import {
-    getMoneySign,
-    validateCashAmount
-} from '@components/cash-session/cash-session-money.js';
+    toRupiahRequestAmount,
+    validateMoney
+} from '@utils/money-utils.js';
 
 export const EXPENSE_CATEGORIES = {
     STORE_OPERATIONAL: 'Operasional toko',
@@ -13,6 +13,10 @@ export const EXPENSE_CATEGORIES = {
 };
 
 export const canVoidExpense = record => record?.canVoid === true && record.voidBlockReason === null && record.voided === false;
+export const expenseStatusLabel = record => record?.voided ? 'Dibatalkan' : 'Aktif';
+export const expenseClassificationLabel = record => record?.operationalExpense
+    ? 'Operasional'
+    : 'Nonoperasional';
 export const expenseVoidEligibility = record => {
     if (canVoidExpense(record)) {
         return 'Dapat dibatalkan menurut server.';
@@ -40,6 +44,54 @@ const canonicalExpenseAmount = value => {
     return `${ whole.replace(/^0+(?=\d)/, '') }.${ fraction.replace(/0+$/, '') }`;
 };
 
+const hasKnownExpenseEligibility = record => {
+    if (record?.voided) {
+        return record.canVoid === false && record.voidBlockReason === 'ALREADY_VOIDED';
+    }
+
+    return record?.canVoid === true && record.voidBlockReason === null
+        || record?.canVoid === false && record.voidBlockReason === 'CASH_SESSION_CLOSED';
+};
+
+const instantParts = value => {
+    const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z$/.exec(value);
+    if (!match) return null;
+
+    return {
+        seconds: Date.parse(`${ match[1] }Z`) / 1000,
+        nanos: Number((match[2] || '').padEnd(9, '0'))
+    };
+};
+
+const matchesPersistedVoidTime = (stored, confirmed) => {
+    if (stored === confirmed) return true;
+
+    const actual = instantParts(stored);
+    const prior = instantParts(confirmed);
+    if (!actual || !prior) return false;
+
+    // Older POST responses could contain nanoseconds before PostgreSQL stored the audit to microsecond precision.
+    const difference = (actual.seconds - prior.seconds) * 1_000_000_000 + actual.nanos - prior.nanos;
+    return actual.nanos % 1000 === 0 && Math.abs(difference) < 1000;
+};
+
+export const validCreatedExpenseRecord = (record, request) => {
+    const amount = canonicalExpenseAmount(record?.amount);
+
+    return !!record?.id
+        && record.cashSessionId === request.expectedCashSessionId
+        && amount !== null
+        && amount === canonicalExpenseAmount(request.amount)
+        && record.category === request.category
+        && (record.description ?? null) === (request.description ?? null)
+        && record.operationalExpense === (request.category !== 'OWNER_WITHDRAWAL')
+        && typeof record.voided === 'boolean'
+        && hasKnownExpenseEligibility(record)
+        && !!record.createdAt
+        && !!record.createdBy
+        && (!record.voided || (!!record.voidedReason && !!record.voidedAt && !!record.voidedBy));
+};
+
 export const validExpenseVoidRecord = (record, original) => {
     const amount = canonicalExpenseAmount(record?.amount);
 
@@ -56,10 +108,11 @@ export const validExpenseVoidRecord = (record, original) => {
         && !!record.createdBy
         && record.createdBy === original.createdBy
         && typeof record.voided === 'boolean'
+        && hasKnownExpenseEligibility(record)
         && (!record.voided || (!!record.voidedReason && !!record.voidedAt && !!record.voidedBy))
         && (!original.voided || (record.voided
             && record.voidedReason === original.voidedReason
-            && record.voidedAt === original.voidedAt
+            && matchesPersistedVoidTime(record.voidedAt, original.voidedAt)
             && record.voidedBy === original.voidedBy));
 };
 
@@ -71,14 +124,13 @@ export const hasExpectedExpenseSession = request => Number.isSafeInteger(request
 
 export const expenseRequest = (draft, expectedCashSessionId) => ({
     expectedCashSessionId,
-    amount: draft.amount.trim(),
+    amount: toRupiahRequestAmount(draft.amount),
     category: draft.category,
     description: draft.description.trim() || null
 });
 
 export const validateExpense = draft => ({
-    amount: validateCashAmount(draft.amount, 'Nominal pengeluaran')
-        || (getMoneySign(draft.amount) <= 0 ? 'Nominal harus lebih dari nol.' : ''),
+    amount: validateMoney(draft.amount, 'Nominal pengeluaran', { positive: true }),
     category: Object.hasOwn(EXPENSE_CATEGORIES, draft.category) ? '' : 'Pilih kategori pengeluaran.',
     description: (draft.description || '').trim().length > 255 ? 'Alasan / catatan maksimal 255 karakter.'
         : draft.category === 'OTHER' && !draft.description?.trim() ? 'Alasan / catatan wajib untuk kategori Lainnya.' : ''

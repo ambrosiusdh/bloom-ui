@@ -9,6 +9,7 @@ import {
     formatRupiah,
     getVariancePresentation
 } from '@components/cash-session/cash-session-money.js';
+import CashMovementHistory from '@components/cash-session/CashMovementHistory.jsx';
 import { GENERIC_ERR_MESSAGE } from '@constants/general.js';
 import { useBreadcrumbStore } from '@stores/index.js';
 
@@ -23,7 +24,7 @@ export default function CashSessionDetail() {
     const [error, setError] = useState('');
     const [retryVersion, setRetryVersion] = useState(0);
     const numericId = Number(sessionId);
-    const isValidId = Number.isInteger(numericId) && numericId > 0;
+    const isValidId = Number.isSafeInteger(numericId) && numericId > 0;
     const returnTo = typeof location.state?.from === 'string'
         && location.state.from.startsWith('/cash-sessions') ? location.state.from : '/cash-sessions';
 
@@ -43,7 +44,11 @@ export default function CashSessionDetail() {
         setError('');
         cashSessionApi.getSessionDetails(numericId, { signal: controller.signal })
             .then(({ data: response }) => {
-                if (!controller.signal.aborted) setSession(response.data);
+                if (controller.signal.aborted) return;
+                if (response?.data?.id !== numericId) {
+                    throw new Error('Detail sesi kas tidak tersedia.');
+                }
+                setSession(response.data);
             })
             .catch(requestError => {
                 if (!controller.signal.aborted) {
@@ -57,16 +62,16 @@ export default function CashSessionDetail() {
         return () => controller.abort();
     }, [isValidId, numericId, retryVersion]);
 
-    if (isLoading) return (
+    if (isLoading || (isValidId && session && session.id !== numericId)) return (
         <div className="py-16 text-center" role="status" aria-live="polite">
             <CircularProgress size={ 24 } aria-hidden="true" /> <span>Memuat detail sesi kas...</span>
         </div>
     );
 
-    if (error || !session) return (
+    if (error || !session || !isValidId) return (
         <div className="space-y-4">
             <Alert severity="error" action={ isValidId ? <Button color="inherit" onClick={ () => setRetryVersion(value => value + 1) }>Coba lagi</Button> : undefined }>
-                { error || 'Detail sesi kas tidak tersedia.' }
+                { isValidId ? error || 'Detail sesi kas tidak tersedia.' : 'ID sesi kas tidak valid.' }
             </Alert>
             <Button component={ Link } to={ returnTo } startIcon={ <ArrowLeft /> }>Kembali ke riwayat</Button>
         </div>
@@ -148,6 +153,8 @@ export default function CashSessionDetail() {
                     ) : <p className="text-gray-600">Belum ada hasil penutupan untuk sesi ini.</p> }
                 </Paper>
             </div>
+
+            <CashMovementHistory key={ numericId } sessionId={ numericId } closed={ closed } />
         </div>
     );
 }
